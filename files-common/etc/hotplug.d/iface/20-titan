@@ -1,0 +1,9 @@
+#!/bin/sh
+# A network restart drops titan's policy routing (rule and route on lo).
+# Put it back as soon as an interface comes up, instead of waiting for
+# the next watch run. "titan net-check" does nothing while the tunnel
+# is off or failed open, and nothing when all is in place.
+[ "$ACTION" = ifup ] || exit 0
+[ -x /usr/bin/titan ] || exit 0
+( sleep 4; /usr/bin/titan net-check ) </dev/null >/dev/null 2>&1 &
+exit 0

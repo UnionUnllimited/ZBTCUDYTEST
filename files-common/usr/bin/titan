@@ -16,7 +16,7 @@
 #    titan search <youtube|discord>   find a zapret strategy now
 #    titan watch                      cron health check (every 2 min)
 #    titan post-start                 run by procd after xray starts
-#    titan net-up | net-down          nftables + policy routing
+#    titan net-up | net-down | net-check   nftables + policy routing
 # ═══════════════════════════════════════════════════════════════════
 
 set -u
@@ -385,6 +385,29 @@ net_down() {
 	nft delete table ip titan 2>/dev/null
 	ip rule del fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE 2>/dev/null
 	ip route flush table $RT_TABLE 2>/dev/null
+	return 0
+}
+
+# A network restart takes the policy routing away (the route sits on
+# lo, and netifd drops the rule with it); "fw4 flush" takes the whole
+# table. Put back whatever is missing. Cheap when nothing is.
+net_check() {
+	local _fixed=""
+	lock_take net 60 || return 0
+	if ! nft list table ip titan >/dev/null 2>&1; then
+		net_up && _fixed=" table"
+	else
+		if ! ip rule show | grep -q "fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE"; then
+			ip rule add fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE pref 100
+			_fixed="$_fixed rule"
+		fi
+		if ! ip route show table $RT_TABLE 2>/dev/null | grep -q '^local default'; then
+			ip route replace local 0.0.0.0/0 dev lo table $RT_TABLE
+			_fixed="$_fixed route"
+		fi
+	fi
+	lock_free net
+	[ -z "$_fixed" ] || log "net: restored$_fixed"
 	return 0
 }
 
@@ -777,6 +800,8 @@ cmd_watch() {
 		rm -f "$RUN/dns_fail"
 		if [ -f "$RUN/failopen" ]; then
 			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
+		else
+			net_check
 		fi
 	else
 		_f=$(( $(cat "$RUN/dns_fail" 2>/dev/null || echo 0) + 1 ))
@@ -995,6 +1020,11 @@ post-start)
 	fi ;;
 net-up)
 	net_up ;;
+net-check)
+	# From the iface hotplug: only while the tunnel is meant to be on.
+	if [ "$(cfg enabled)" = 1 ] && [ ! -f "$RUN/failopen" ] && pidof xray >/dev/null; then
+		net_check
+	fi ;;
 net-down)
 	net_down ;;
 *)
