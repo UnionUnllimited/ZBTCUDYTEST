@@ -80,12 +80,34 @@ lock_free() { rm -rf "$RUN/lock.$1"; }
 # ── downloads ────────────────────────────────────────────────────
 UA="$(cfg user_agent)"; [ -n "$UA" ] || UA=passwall
 
-fetch() { # url out [headers]
-	if [ -n "${3:-}" ]; then
-		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -D "$3" -o "$2" "$1" 2>/dev/null
+curl_get() { # url out headers [extra curl args]
+	_cu="$1"; _co="$2"; _ch="$3"; shift 3
+	if [ -n "$_ch" ]; then
+		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -D "$_ch" -o "$_co" "$@" "$_cu" 2>/dev/null
 	else
-		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -o "$2" "$1" 2>/dev/null
+		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -o "$_co" "$@" "$_cu" 2>/dev/null
 	fi
+}
+
+# Provider DNS often answers NXDOMAIN for VPN infrastructure. Ask public
+# resolvers directly, then Google's DoH by IP, which nobody can rewrite.
+resolve_public() {
+	for _ns in 8.8.8.8 1.1.1.1 77.88.8.8; do
+		_ip="$(nslookup "$1" $_ns 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n +2 | head -n 1)"
+		[ -n "$_ip" ] && { echo "$_ip"; return 0; }
+	done
+	_ip="$(curl -s -m 8 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
+		| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1)"
+	[ -n "$_ip" ] && { echo "$_ip"; return 0; }
+	return 1
+}
+
+fetch() { # url out [headers]
+	curl_get "$1" "$2" "${3:-}" && return 0
+	_fh="$(echo "$1" | sed -n 's#^https\{0,1\}://\([^/:]*\).*#\1#p')"
+	case "$_fh" in ""|*[!a-zA-Z0-9.-]*) return 1 ;; esac
+	_fip="$(resolve_public "$_fh")" || return 1
+	curl_get "$1" "$2" "${3:-}" --resolve "$_fh:443:$_fip" --resolve "$_fh:80:$_fip"
 }
 
 # fetch_any out min_lines url... — first mirror that gives enough lines.
@@ -465,10 +487,9 @@ zq_rules() {
 
 # Real address of a host, bypassing our own FakeDNS.
 real_ip() {
-	_ip="$(curl -s -m 6 "https://dns.google/resolve?name=$1&type=A" 2>/dev/null \
+	_ip="$(curl -s -m 6 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
 		| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1)"
-	[ -n "$_ip" ] || _ip="$(nslookup "$1" 77.88.8.8 2>/dev/null \
-		| awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n 1)"
+	[ -n "$_ip" ] || _ip="$(resolve_public "$1")"
 	echo "$_ip"
 }
 

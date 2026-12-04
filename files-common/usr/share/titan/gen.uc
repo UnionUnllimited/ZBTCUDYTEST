@@ -26,7 +26,11 @@ const DNS_PORT    = 5300;
 const API_ADDR    = '127.0.0.1:10085';
 const METRICS     = '127.0.0.1:10086';
 const FAKE_POOL   = '198.18.0.0/15';
-const DNS_PLAIN   = [ '77.88.8.8', '8.8.8.8' ];
+// Upstreams for everything that is not FakeDNS. DoH by IP first: the
+// provider can neither rewrite nor NXDOMAIN it. Plain Yandex last, as
+// the fallback that works even where DoH is throttled.
+const DNS_UP      = [ 'https://8.8.8.8/dns-query', 'https://1.1.1.1/dns-query', '77.88.8.8' ];
+const DNS_PLAIN   = '77.88.8.8';
 
 function fail(msg) {
 	warn('gen: ' + msg + '\n');
@@ -550,9 +554,9 @@ let dns_servers = [
 	{ address: '127.0.0.1', port: 53, domains: [ 'domain:lan' ], skipFallback: true }
 ];
 if (length(direct_list))
-	push(dns_servers, { address: DNS_PLAIN[0], domains: direct_list, skipFallback: true });
+	push(dns_servers, { address: DNS_UP[0], domains: direct_list, skipFallback: true });
 push(dns_servers, { address: 'fakedns', domains: sort(keys(fake)), skipFallback: true });
-for (let a in DNS_PLAIN)
+for (let a in DNS_UP)
 	push(dns_servers, a);
 
 let rules = [
@@ -593,7 +597,7 @@ let cfg = {
 		},
 		{
 			tag: 'dns-in', listen: '0.0.0.0', port: DNS_PORT, protocol: 'dokodemo-door',
-			settings: { address: DNS_PLAIN[0], port: 53, network: 'tcp,udp' }
+			settings: { address: DNS_PLAIN, port: 53, network: 'tcp,udp' }
 		}
 	],
 	outbounds,
