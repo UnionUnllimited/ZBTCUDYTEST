@@ -293,10 +293,13 @@ cmd_update() {
 	else
 		mv "$RUN/sub.info.new" "$ETC/sub.info"
 		date +%s > "$ETC/updated.at"
-		# Same body as last time: the end date may still have passed.
-		if expired_by_header "$ETC/sub.info"; then set_unpaid 1
-		elif [ ! -s "$ETC/last_error" ]; then set_unpaid 0
-		fi
+		# Same body as the cached one. Only bodies that built a working
+		# config are cached, so an error left over from a different
+		# answer (stub nodes while unpaid, a broken page) is stale now.
+		# This is the usual way back after payment: Remnawave returns
+		# the very same nodes as before the subscription ran out.
+		rm -f "$ETC/last_error"
+		if expired_by_header "$ETC/sub.info"; then set_unpaid 1; else set_unpaid 0; fi
 	fi
 	rm -f "$RUN/sub.new"
 	lock_free update; trap - EXIT
@@ -749,35 +752,46 @@ cmd_watch() {
 	lock_take watch 300 || return 0
 	trap 'lock_free watch' EXIT
 
-	# 1. xray and DNS. Two failures in a row: fail open — plain internet
-	#    keeps working, only blocked sites stop — then try to recover.
-	if pidof xray >/dev/null && dns_ok; then
-		rm -f "$RUN/dns_fail"
-		[ -f "$RUN/wan_down" ] && rm -f "$RUN/wan_down" && log "watch: internet is back"
-		if [ -f "$RUN/failopen" ]; then
-			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
-		fi
-	elif ! wan_ok; then
-		# The provider is down. Nothing of ours to fix; everything comes
-		# back by itself when the line does.
+	# 0. Is there a line at all? Checked first and past xray: its DNS
+	#    cache hides an outage, and without a line every direct test
+	#    fails, which would look like a dead bypass. Nothing of ours to
+	#    fix then; everything comes back by itself with the line.
+	if ! wan_ok; then
 		if [ ! -f "$RUN/wan_down" ]; then
 			log "watch: no internet on WAN, waiting"
 			touch "$RUN/wan_down"
 		fi
 		lock_free watch; trap - EXIT
 		return 0
+	fi
+	if [ -f "$RUN/wan_down" ]; then
+		rm -f "$RUN/wan_down"
+		log "watch: internet is back"
+	fi
+
+	# 1. xray and DNS. Two failures in a row: fail open — plain internet
+	#    keeps working, only blocked sites stop — then try to recover.
+	#    One failure is not enough: a respawning xray needs a few
+	#    seconds to load its lists.
+	if pidof xray >/dev/null && dns_ok; then
+		rm -f "$RUN/dns_fail"
+		if [ -f "$RUN/failopen" ]; then
+			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
+		fi
 	else
 		_f=$(( $(cat "$RUN/dns_fail" 2>/dev/null || echo 0) + 1 ))
 		echo $_f > "$RUN/dns_fail"
-		if [ $_f -ge 2 ] && [ ! -f "$RUN/failopen" ]; then
-			log "watch: xray/DNS down twice, failing open"
-			net_down; touch "$RUN/failopen"
-		fi
-		_last=$(cat "$RUN/restart_at" 2>/dev/null || echo 0)
-		if [ $(( $(uptime_s) - _last )) -gt 600 ]; then
-			uptime_s > "$RUN/restart_at"
-			log "watch: restarting titan"
-			/etc/init.d/titan restart >/dev/null 2>&1
+		if [ $_f -ge 2 ]; then
+			if [ ! -f "$RUN/failopen" ]; then
+				log "watch: xray/DNS down twice, failing open"
+				net_down; touch "$RUN/failopen"
+			fi
+			_last=$(cat "$RUN/restart_at" 2>/dev/null || echo 0)
+			if [ $(( $(uptime_s) - _last )) -gt 600 ]; then
+				uptime_s > "$RUN/restart_at"
+				log "watch: restarting titan"
+				/etc/init.d/titan restart >/dev/null 2>&1
+			fi
 		fi
 		lock_free watch; trap - EXIT
 		return 0
