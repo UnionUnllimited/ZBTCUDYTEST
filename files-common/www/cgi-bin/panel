@@ -308,146 +308,70 @@ ensure_wan_zone_has_iface(){
   uci -q commit firewall >/dev/null 2>&1 || true
 }
 
-pw_exists(){ [ -f /etc/config/passwall ]; }
+# ─── Tunnel (titan) ─────────────────────────────────────────────
+# The pw_* names stay: the rest of the panel calls them. Underneath
+# everything goes through /usr/bin/titan, which switches nodes live
+# through the xray API, without a restart.
+TITAN_NODES="/etc/titan/active/nodes.json"
+
+pw_exists(){ [ -f /etc/config/titan ] && [ -x /usr/bin/titan ]; }
 
 normalize_server_label(){
   s="$1"
   s="${s#Router_}"
   s="${s#router_}"
+  s="${s# }"
   printf "%s" "$s"
 }
 
-# PassWall 26.8.26 переименовал tcp_node в node, а udp_node убрал совсем:
-# см. migrate_option в etc/uci-defaults/luci-app-passwall из пакета. Опция
-# переименовывается на первой же загрузке после прошивки, поэтому панель,
-# читавшая tcp_node, видела пустоту — активный сервер не подсвечивался, а
-# «Применить» писало в опцию, которую PassWall больше не читает.
-# Читаем новое имя, старое оставляем запасным для более ранних сборок.
 pw_current_node(){
-  n="$(uci -q get passwall.@global[0].node 2>/dev/null || true)"
-  [ -n "${n:-}" ] || n="$(uci -q get passwall.@global[0].tcp_node 2>/dev/null || true)"
-  printf "%s" "${n:-}"
+  n="$(uci -q get titan.main.server 2>/dev/null || true)"
+  printf "%s" "${n:-auto}"
 }
 
 pw_node_label(){
   node="$1"
   [ -n "$node" ] || return 0
-  label="$(uci -q get passwall."$node".remarks 2>/dev/null || true)"
-  [ -n "$label" ] || label="$(uci -q get passwall."$node".address 2>/dev/null || true)"
+  if [ "$node" = "auto" ]; then
+    printf "%s" "Авто (балансер)"
+    return 0
+  fi
+  label="$(jsonfilter -i "$TITAN_NODES" -e "@[@.tag='$node'].name" 2>/dev/null || true)"
   [ -n "$label" ] || label="$node"
-  # Составные узлы PassWall — балансировщик и его родня — узнаём по
-  # протоколу. Имя ("TitanSwitch") приходит из подписки и может смениться,
-  # а идентификатор секции вообще случайный, по ним опознавать ненадёжно.
-  case "$(uci -q get passwall."$node".protocol 2>/dev/null || true)" in
-    _balancing|_urltest) label="Авто (балансер)" ;;
-    _shunt)              label="Авто (по правилам)" ;;
-  esac
-  case "$label" in
-    TitanSwitch|TITANSWITCH|titanswitch) label="Авто (балансер)" ;;
-  esac
   normalize_server_label "$label"
 }
 
+# tag<TAB>name, balancer first.
 pw_nodes_list(){
-  uci -q show passwall 2>/dev/null | awk -F"[.=']" '
-    /\.remarks=/{
-      sec=$2; val=$0;
-      sub(/^.*='\''/,"",val); sub(/'\''$/,"",val);
-      rem[sec]=val;
-    }
-    /\.address=/{
-      sec=$2; val=$0;
-      sub(/^.*='\''/,"",val); sub(/'\''$/,"",val);
-      if(!(sec in rem) || rem[sec]=="") rem[sec]=val;
-    }
-    END{
-      for (k in rem) {
-        if (k ~ /^@global/ || k ~ /^@acl/ || k ~ /^@rules/ || k ~ /^@balancing/ || k ~ /^@balancer/) continue;
-        print k "\t" rem[k];
-      }
-    }' | sort
+  printf 'auto\tTitanSwitch\n'
+  [ -s "$TITAN_NODES" ] || return 0
+  _cnt="$(jsonfilter -i "$TITAN_NODES" -e '@[*].tag' 2>/dev/null | wc -l)"
+  _i=0
+  while [ "$_i" -lt "$_cnt" ]; do
+    printf '%s\t%s\n' \
+      "$(jsonfilter -i "$TITAN_NODES" -e "@[$_i].tag" 2>/dev/null)" \
+      "$(jsonfilter -i "$TITAN_NODES" -e "@[$_i].name" 2>/dev/null)"
+    _i=$((_i+1))
+  done
 }
 
 pw_apply_node(){
-  node="$1"
-  [ -n "$node" ] || return 1
-  # Пишем только node, а старые имена вычищаем.
-  #
-  # Раньше сюда же писались tcp_node и udp_node — «вдруг версия старая,
-  # лишнее безвредно». Безвредным не оказалось: 26.8.26 эти имена не
-  # читает и убирает своей миграцией только на загрузке, а панель
-  # воссоздавала их при каждой смене сервера. Стоит клиенту переключиться
-  # в LuCI, который пишет только node, — и в конфиге висят два мёртвых
-  # имени с прежним узлом. 30.08.2026 на этом расхождении ушло полдня:
-  # node показывал балансер, tcp_node — Польшу, и было неясно, кто прав.
-  uci -q set passwall.@global[0].node="$node" 2>/dev/null || true
-  uci -q delete passwall.@global[0].tcp_node 2>/dev/null || true
-  uci -q delete passwall.@global[0].udp_node 2>/dev/null || true
-  uci -q commit passwall >/dev/null 2>&1 || true
-  # Запускаем перезапуск в фоне — CGI сразу возвращает redirect без ожидания.
-  # Здесь идём мимо titan_pw_restart.sh намеренно: смена сервера — это
-  # осознанное действие клиента, и пауза после предыдущего перезапуска не
-  # должна её проглотить. Но отметку ставим ту же, чтобы watchdog'и не
-  # набросились сверху, пока сервисы поднимаются.
-  {
-    date +%s > /tmp/titan_pw_restart_at 2>/dev/null || true
-    /etc/init.d/passwall restart >/dev/null 2>&1 || true
-    sleep 2
-    conntrack -F 2>/dev/null || echo > /proc/net/nf_conntrack 2>/dev/null || true
-    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-  } </dev/null >/dev/null 2>&1 &
+  [ -n "$1" ] || return 1
+  /usr/bin/titan server "$1" >/dev/null 2>&1
 }
 
 bypass_state(){
-  # Единый источник правды — тот же флаг, что проверяют watchdog-скрипты
-  [ "$(uci -q get passwall.@global[0].enabled 2>/dev/null)" = "1" ] && echo "on" || echo "off"
+  [ "$(uci -q get titan.main.enabled 2>/dev/null)" = "1" ] && echo "on" || echo "off"
 }
 
-# vpn_watchdog убран вместе со своим управлением из панели.
-#
-# Он перезапускал весь PassWall, если не видел процесса xray или если
-# запрос через socks не проходил. Обе проверки дублировали штатное и
-# делали это грубее: процессы стережёт сам PassWall — monitor.sh при
-# start_daemon=1 поднимает конкретный упавший процесс, а не всё разом;
-# связность узлов проверяет балансировщик, у него probeInterval 2m и
-# expected 2, мёртвые узлы он обходит сам.
-#
-# Наш же перезапуск был самой дорогой операцией на роутере и 29.08.2026
-# сложился в лавину, положившую железку.
-
 bypass_enable_all(){
-  # Главный флаг passwall
-  uci -q set passwall.@global[0].enabled='1' 2>/dev/null || true
-  uci -q commit passwall 2>/dev/null || true
-  {
-    [ -x /etc/init.d/passwall ] && {
-      /etc/init.d/passwall enable >/dev/null 2>&1 || true
-      # Если уже запущен — restart, иначе start
-      if /etc/init.d/passwall running >/dev/null 2>&1; then
-        /etc/init.d/passwall restart >/dev/null 2>&1 || true
-      else
-        /etc/init.d/passwall start >/dev/null 2>&1 || true
-      fi
-    }
-    sleep 3
-    conntrack -F 2>/dev/null || echo > /proc/net/nf_conntrack 2>/dev/null || true
-    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-  } </dev/null >/dev/null 2>&1 &
+  uci -q set titan.main.enabled='1'
+  ( setsid /usr/bin/titan on </dev/null >/dev/null 2>&1 & )
 }
 
 bypass_disable_all(){
-  # Снимаем главный флаг passwall
-  uci -q set passwall.@global[0].enabled='0' 2>/dev/null || true
-  uci -q commit passwall 2>/dev/null || true
-  {
-    [ -x /etc/init.d/passwall ] && {
-      /etc/init.d/passwall stop >/dev/null 2>&1 || true
-      /etc/init.d/passwall disable >/dev/null 2>&1 || true
-    }
-    sleep 2
-    conntrack -F 2>/dev/null || echo > /proc/net/nf_conntrack 2>/dev/null || true
-    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-  } </dev/null >/dev/null 2>&1 &
+  uci -q set titan.main.enabled='0'
+  ( setsid /usr/bin/titan off </dev/null >/dev/null 2>&1 & )
 }
 
 apply_panel_auth(){
@@ -618,39 +542,15 @@ guest_enable(){
 }
 
 _apply_guest_bypass(){
-  # Passwall nftables — перебираем все возможные названия цепочек
-  _PSW_CHAINS="$(nft list table inet passwall 2>/dev/null | awk '/^\s*chain /{print $2}')"
-  for _ch in $_PSW_CHAINS; do
-    nft insert rule inet passwall "$_ch" iifname "br-guest" return 2>/dev/null || true
-  done
-  # ip rule — приоритет 48, ВЫШЕ passwall fwmark-правила (49)
-  ip rule del from 192.168.15.0/24 2>/dev/null || true
-  ip rule add from 192.168.15.0/24 lookup main pref 48 2>/dev/null || true
-  # Запрещаем passwall помечать гостевые пакеты (iptables-legacy или nft)
-  iptables-legacy -t mangle -I PREROUTING 1 -i br-guest -j RETURN 2>/dev/null || \
-    iptables -t mangle -I PREROUTING 1 -i br-guest -j RETURN 2>/dev/null || true
+  # The tunnel rules match br-lan only, so the guest network bypasses
+  # them by construction. Only the route is ours to keep.
   ip route add 192.168.15.0/24 dev br-guest 2>/dev/null || true
 }
 
 _install_guest_hotplug(){
-  cat > /etc/hotplug.d/iface/30-guest-bypass << 'HPLUG'
-#!/bin/sh
-[ "$ACTION" = "ifup" ] || exit 0
-sleep 3
-# Passwall — все цепочки
-_PSW="$(nft list table inet passwall 2>/dev/null | awk '/^\s*chain /{print $2}')"
-for _ch in $_PSW; do
-  nft insert rule inet passwall "$_ch" iifname "br-guest" return 2>/dev/null || true
-done
-ip rule del from 192.168.15.0/24 2>/dev/null || true
-ip rule add from 192.168.15.0/24 lookup main pref 48 2>/dev/null || true
-iptables-legacy -t mangle -I PREROUTING 1 -i br-guest -j RETURN 2>/dev/null || \
-  iptables -t mangle -I PREROUTING 1 -i br-guest -j RETURN 2>/dev/null || true
-ip route add 192.168.15.0/24 dev br-guest 2>/dev/null || true
-# DNS-фильтр родительского контроля живёт в /etc/nftables.d и
-# поднимается фаерволом сам — переставлять его здесь не нужно.
-HPLUG
-  chmod +x /etc/hotplug.d/iface/30-guest-bypass 2>/dev/null || true
+  # PassWall needed a hotplug hook to re-exclude guests after every
+  # restart. titan does not; drop the hook left by older firmware.
+  rm -f /etc/hotplug.d/iface/30-guest-bypass 2>/dev/null || true
 }
 
 guest_disable(){
@@ -1481,87 +1381,30 @@ if [ "${GET_ACT:-}" = "api_ota" ]; then
 fi
 
 
-# ─── API: URL Test серверов ────────────────────────────────────
-# Зовём штатный PassWall, а не меряем сами.
-#
-# Своя проверка стучалась curl'ом прямо в порт узла и считала живым
-# только то, что ответило по HTTP. Но на этих портах VLESS и Reality,
-# отвечать по HTTP они не обязаны — и все узлы поголовно показывались
-# как «✗», хотя туннель через них работал. В списке узлов самого
-# PassWall при этом видно обратное: TCPing может стоять Timeout, а
-# URL Test — 1219 ms, потому что он меряет иначе.
-#
-# test.sh url_test_node поднимает временный SOCKS через саму ноду и
-# гонит сквозь неё настоящий запрос, возвращая «код:время». Это и есть
-# честная проверка, и повторять её своими силами незачем.
-#
-# Цена — время: на каждый узел временный xray, пауза 2с и запрос до 5с.
-# Поэтому строго последовательно (пять xray разом эту железку положат)
-# и с дедлайном: uhttpd убивает CGI через 60 секунд.
+# Node latency for the server list. The balancer probes every node all
+# the time, so this only reads its last results: instant, no load.
+# -1 = node does not answer, -3 = no data yet.
 if [ "${GET_ACT:-}" = "api_ping_nodes" ]; then
   echo "Content-type: application/json; charset=utf-8"
   echo "Cache-Control: no-store, no-cache"
   echo ""
-  PW_TEST="/usr/share/passwall/test.sh"
-  _pdir="/tmp/atl_ping_$$"
-  if ! mkdir -p "$_pdir" 2>/dev/null; then printf '{}'; exit 0; fi
-
-  # Подчищаем xray от прерванного прошлого прогона: если CGI убили по
-  # таймауту, его временные процессы остаются висеть и едят память.
-  for _stale in $(pgrep -f 'url_test_.*\.json' 2>/dev/null || true); do
-    kill -9 "$_stale" 2>/dev/null || true
-  done
-  # Собираем ноды через pw_nodes_list (те же секции что в select).
-  # Балансер отсеивается сам: у него нет address, а тестировать группу
-  # нечем — url_test_node работает с конкретным узлом.
-  pw_nodes_list 2>/dev/null > "$_pdir/seclist.txt" || true
-  _n=0
-  while IFS="$(printf '\t')" read -r _sec _rem; do
-    [ -n "$_sec" ] || continue
-    _addr="$(uci -q get passwall."$_sec".address 2>/dev/null || true)"
-    [ -n "$_addr" ] || continue
-    _n=$((_n+1))
-    printf '%s\t%s\n' "$_n" "$_sec"
-  done < "$_pdir/seclist.txt" > "$_pdir/nodes.txt" 2>/dev/null || true
-  # Последовательно и с дедлайном. Узлы, до которых не успели, отдаём
-  # как -3 — панель покажет их без метки, а не соврёт про «мёртв».
-  _deadline=$(( $(date +%s) + 30 ))
-  while IFS="$(printf '\t')" read -r _num _sec; do
-    [ -n "$_num" ] && [ -n "$_sec" ] || continue
-    _nf="$_pdir/r_$_num"
-    _sf="$_pdir/s_$_num"
-    printf '%s' "$_sec" > "$_sf"
-    (
-      _ms="-3"
-      if [ -x "$PW_TEST" ] && [ "$(date +%s)" -lt "$_deadline" ]; then
-        # Отдаёт «код:время», например 204:0.214000
-        _raw="$(sh "$PW_TEST" url_test_node "$_sec" 2>/dev/null | tail -n1)"
-        _code="${_raw%%:*}"
-        _time="${_raw#*:}"
-        case "$_code" in
-          200|204|301|302)
-            _ms="$(awk "BEGIN{v=${_time:-0}*1000; printf \"%d\", (v<1)?1:v}" 2>/dev/null || echo "-1")"
-            ;;
-          *) _ms="-1" ;;
-        esac
-      fi
-      printf '%s' "$_ms" > "$_nf"
-    )
-  done < "$_pdir/nodes.txt"
-
-  # Собираем JSON по номерам — без glob по спецсимволам
-  _json='{'
-  _sep=''
-  _i=1
-  while [ -f "$_pdir/s_$_i" ]; do
-    _s="$(cat "$_pdir/s_$_i" 2>/dev/null || true)"
-    _m="$(cat "$_pdir/r_$_i" 2>/dev/null || true)"
-    [ -n "$_s" ] && _json="${_json}${_sep}\"${_s}\":${_m:--1}" && _sep=','
-    _i=$((_i+1))
-  done
-  _json="${_json}}"
-  printf '%s' "$_json"
-  rm -rf "$_pdir"
+  _nodes="$(/usr/bin/titan nodes 2>/dev/null)"
+  [ -n "$_nodes" ] || _nodes='[]'
+  _cur="$(/usr/bin/xray api bi --server=127.0.0.1:10085 auto 2>/dev/null | awk '/Selects/{f=1;next} f&&NF{print $2;exit}')"
+  printf '%s' "$_nodes" | awk -v cur="$_cur" '
+    BEGIN{ RS="},"; printf "{"; sep=""; autov="-3" }
+    {
+      tag=""; alive=""; delay="";
+      if (match($0,/"tag":"[^"]*"/)) tag=substr($0,RSTART+7,RLENGTH-8);
+      if (match($0,/"alive":[a-z]+/)) alive=substr($0,RSTART+8,RLENGTH-8);
+      if (match($0,/"delay":[0-9]+/)) delay=substr($0,RSTART+8,RLENGTH-8);
+      if (tag=="") next;
+      v = (alive=="true" && delay+0 > 0 && delay+0 < 99999) ? delay+0 : -1;
+      if (alive=="" ) v=-3;
+      printf "%s\"%s\":%s", sep, tag, v; sep=",";
+      if (tag==cur) autov=v;
+    }
+    END{ printf "%s\"auto\":%s}", sep, autov }'
   exit 0
 fi
 
@@ -1690,7 +1533,7 @@ REBOOTPAGE
     { echo "=== $(date) : restart inet ==="
       /etc/init.d/network restart 2>/dev/null || true
       /etc/init.d/dnsmasq restart 2>/dev/null || true
-      [ -x /etc/init.d/passwall ] && /etc/init.d/passwall restart 2>/dev/null || true
+      [ -x /etc/init.d/titan ] && /etc/init.d/titan restart 2>/dev/null || true
       echo "=== done ==="; } </dev/null >>"$LOG" 2>&1 &
     redir "Интернет перезапускается…" "" ""
     ;;
@@ -1958,20 +1801,24 @@ REBOOTPAGE
     ;;
   passwall_update)
     pw_exists || redir "" "VPN не настроен." ""
-    NOW="$(date +%s)"
-    if [ -f "$LOCK" ]; then
-      TS="$(cat "$LOCK" 2>/dev/null || echo 0)"; AGE=$((NOW - TS))
-      [ "$AGE" -ge 0 ] && [ "$AGE" -lt 300 ] && redir "Обновление уже выполняется. Подождите 30 сек." "" ""
+    if [ -d /tmp/titan/lock.update ]; then
+      redir "Обновление уже выполняется. Подождите 30 сек." "" ""
     fi
-    echo "$NOW" > "$LOCK" 2>/dev/null || true
-    chmod 666 "$LOCK" 2>/dev/null || true
-    # Запускаем в фоне — сразу редиректим (иначе Bad Gateway)
-    {
-      lua /usr/share/passwall/rule_update.lua >>"$LOG" 2>&1 || true
-      lua /usr/share/passwall/subscribe.lua >>"$LOG" 2>&1 || true
-      rm -f "$LOCK" 2>/dev/null || true
-    } </dev/null >/dev/null 2>&1 &
-    redir "Обновление запущено в фоне. Займёт 15–30 сек." "" ""
+    # In the background: the update downloads lists and checks the
+    # config, which takes longer than uhttpd waits for a CGI.
+    ( setsid /usr/bin/titan update sub force </dev/null >/dev/null 2>&1 & )
+    redir "Обновление запущено в фоне. Займёт 15–60 сек." "" ""
+    ;;
+  zapret_search)
+    pw_exists || redir "" "VPN не настроен." ""
+    if [ -d /tmp/titan/lock.zapret ]; then
+      redir "Поиск уже идёт, подождите пару минут." "" ""
+    fi
+    uci -q set titan.main.youtube='auto'
+    uci -q set titan.main.discord='auto'
+    uci -q commit titan
+    ( setsid sh -c '/usr/bin/titan search youtube; /usr/bin/titan search discord' </dev/null >/dev/null 2>&1 & )
+    redir "Ищем рабочий обход для YouTube и Discord. Это займёт до 3 минут, на это время они работают через VPN." "" ""
     ;;
   ota_check)
     ota_ready || redir "" "Обновление не настроено: адрес манифеста пуст."
@@ -2098,9 +1945,31 @@ DEFAULT_WARN="0"
 
 # Подписка не оплачена: провайдер отдаёт в подписке ноду Router_Telegram
 SUB_UNPAID="0"
-if uci -q show passwall 2>/dev/null | grep -qi "\.remarks=.*Router_Telegram"; then
+TITAN_STATUS="$(/usr/bin/titan status 2>/dev/null)"
+if [ "$(printf '%s' "$TITAN_STATUS" | jsonfilter -e '@.unpaid' 2>/dev/null)" = "true" ]; then
   SUB_UNPAID="1"
 fi
+# "Paid until" from the subscription-userinfo header.
+SUB_EXPIRE_TXT=""
+_exp="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e '@.expire' 2>/dev/null)"
+if [ -n "$_exp" ] && [ "$_exp" -gt 0 ] 2>/dev/null; then
+  SUB_EXPIRE_TXT="$(date -d "@$_exp" '+%d.%m.%Y' 2>/dev/null)"
+  [ "$_exp" -lt "$(date +%s)" ] && SUB_UNPAID="1"
+fi
+svc_text(){
+  _st="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.state" 2>/dev/null)"
+  _md="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.mode" 2>/dev/null)"
+  _sr="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.searching" 2>/dev/null)"
+  if [ "$_sr" = "true" ]; then printf '%s' "ищем обход…"
+  elif [ "$_md" = "vpn" ]; then printf '%s' "через VPN"
+  elif [ "$_st" = "direct" ]; then printf '%s' "напрямую, обход"
+  else printf '%s' "через VPN"
+  fi
+}
+YT_TXT="$(svc_text youtube)"
+DC_TXT="$(svc_text discord)"
+SUB_EXPIRE_HTML=""
+[ -n "$SUB_EXPIRE_TXT" ] && SUB_EXPIRE_HTML="<br>Подписка оплачена до <b style=\"color:var(--txt)\">${SUB_EXPIRE_TXT}</b>"
 SUB_BANNER=""
 if [ "$SUB_UNPAID" = "1" ]; then
   SUB_BANNER='<div class="sub-unpaid" style="margin:0 0 12px;padding:16px 18px;border-radius:16px;background:linear-gradient(135deg,#e23a3a,#b81f1f);border:1px solid rgba(255,120,120,.55);box-shadow:0 6px 28px rgba(200,0,0,.28)">
@@ -3255,6 +3124,10 @@ button.item:active{background:rgba(228,232,237,.05)}
           <button class="btn primary" style="flex:1" type="button" onclick="pact('pw_change_node',{pw_node:g('pw_node').value})">Применить</button>
         </div>
         <div id="ping-status" style="font-size:11px;color:var(--dim);text-align:center;margin-top:6px;min-height:16px"></div>
+        <div style="font-size:12px;color:var(--dim);margin-top:10px;line-height:1.7">
+          YouTube: <b style="color:var(--txt)">${YT_TXT}</b> · Discord: <b style="color:var(--txt)">${DC_TXT}</b>${SUB_EXPIRE_HTML}
+          <div><a href="javascript:void(0)" onclick="pact('zapret_search')" style="color:var(--acc-on);font-weight:700;text-decoration:none">Найти обход заново</a></div>
+        </div>
       </div>
     </div>
   </div>
@@ -3633,6 +3506,7 @@ var LOADING_MSGS = {
   bypass_enable:    ['🛡 Включение VPN…',       ''],
   bypass_disable:   ['🛡 Отключение VPN…',      ''],
   pw_change_node:   ['🛰 Смена сервера…',           'Переключаем сервер'],
+  zapret_search:    ['🔎 Поиск обхода…',            'Проверяем стратегии, до 3 минут'],
   my_wifi:          ['🏠 Сохранение Wi-Fi…',        'Роутер перезапустит Wi-Fi'],
   update_wan:       ['🌐 Сохранение интернета…',    'Применяем настройки подключения'],
   change_auth:      ['🔐 Сохранение доступа…',      'После сохранения войдите заново'],
@@ -4174,7 +4048,7 @@ function pingNodes(){
   // Проверка идёт через сами узлы и потому небыстрая: на каждый
   // поднимается временный канал. Честно предупреждаем, иначе выглядит
   // как зависшая кнопка.
-  if(status) status.textContent = 'Проверяем серверы по очереди, до минуты…';
+  if(status) status.textContent = 'Проверяем серверы…';
 
   fetch('/cgi-bin/panel?action=api_ping_nodes', {credentials:'include'})
     .then(function(r){ return r.json(); })
