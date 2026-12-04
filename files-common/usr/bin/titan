@@ -517,36 +517,63 @@ zq_rules() {
 	EOF
 }
 
-# Real address of a host, bypassing our own FakeDNS.
-real_ip() {
-	local _ip
-	_ip="$(curl -s -m 6 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
-		| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1)"
-	[ -n "$_ip" ] || _ip="$(resolve_public "$1")"
-	echo "$_ip"
+# All real addresses of a service's test host, refreshed hourly.
+svc_ips() { # host
+	local _f
+	_f="$RUN/ips.$1"
+	if [ ! -s "$_f" ] || [ -n "$(find "$_f" -mmin +60 2>/dev/null)" ]; then
+		curl -s -m 6 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
+			| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' > "$_f.tmp"
+		[ -s "$_f.tmp" ] || resolve_public "$1" > "$_f.tmp"
+		[ -s "$_f.tmp" ] && mv "$_f.tmp" "$_f"
+		rm -f "$_f.tmp"
+	fi
+	cat "$_f" 2>/dev/null
 }
 
 # Direct-path test: our own source ports skip the tunnel, so this
 # measures exactly what zapret gives on this provider. It has to pull
 # test_bytes within test_time: DPI that throttles instead of blocking
 # lets a small page through, so "it opened" is not enough.
-svc_test() { # svc
-	local _got _host _ip _need _tmax _url
+# The second argument rotates through the host's addresses.
+svc_test() { # svc [n]
+	local _url _need _tmax _host _ip _got _cnt _k
 	_url="$(pq "@.services.$1.test_url")"
 	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
 	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
 	_host="$(echo "$_url" | sed -n 's#^https://\([^/]*\).*#\1#p')"
 	[ -n "$_host" ] || return 1
-	_ip="$(cat "$RUN/ip.$_host" 2>/dev/null)"
-	if [ -z "$_ip" ] || [ "$(find "$RUN/ip.$_host" -mmin +60 2>/dev/null)" ]; then
-		_ip="$(real_ip "$_host")"
-		[ -n "$_ip" ] || return 1
-		echo "$_ip" > "$RUN/ip.$_host"
-	fi
+	_cnt=$(svc_ips "$_host" | wc -l)
+	[ "$_cnt" -gt 0 ] || return 1
+	_k=$(( ( ${2:-0} % _cnt ) + 1 ))
+	_ip="$(svc_ips "$_host" | sed -n "${_k}p")"
 	_got=$(curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
 		--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' "$_url" 2>/dev/null \
 		| head -c "$_need" | wc -c)
 	[ "$_got" -ge "$_need" ]
+}
+
+# DPI is not deterministic: a blocked service sometimes slips through
+# once, and a working bypass sometimes fails once. Decide on a series,
+# each try on a different address.
+svc_check() { # svc tries -> 0 only if every try passed
+	local _i
+	_i=0
+	while [ $_i -lt "$2" ]; do
+		svc_test "$1" $_i || return 1
+		_i=$((_i + 1))
+	done
+	return 0
+}
+
+svc_alive() { # svc -> 1 only if three tries in a row failed
+	local _i
+	_i=0
+	while [ $_i -lt 3 ]; do
+		svc_test "$1" $(( _i + $(date +%s) )) && return 0
+		_i=$((_i + 1))
+	done
+	return 1
 }
 
 svc_set_state() { # svc state [args]
@@ -555,7 +582,7 @@ svc_set_state() { # svc state [args]
 }
 
 cmd_search() { # svc
-	local _found _n _plain _prev _s _st
+	local _found _n _np _plain _prev _s _st
 	_s="$1"
 	lock_take zapret 1200 || { echo "busy"; return 1; }
 	trap 'lock_free zapret' EXIT
@@ -572,11 +599,14 @@ cmd_search() { # svc
 
 	# Some lines do not block the service at all: then no strategy is
 	# the best strategy — nothing to break, nothing to burn CPU on.
-	nfqws_start "$(nfqws_cmdline "$_s" "")"
-	sleep 1
-	if svc_test "$_s" && svc_test "$_s"; then
-		_plain=1
-		log "zapret: $_s works direct without any bypass"
+	_np=$(cat "$ETC/zap/$_s.noplain" 2>/dev/null || echo 0)
+	if [ $(( $(now) - _np )) -gt 86400 ]; then
+		nfqws_start "$(nfqws_cmdline "$_s" "")"
+		sleep 1
+		if svc_check "$_s" 4; then
+			_plain=1
+			log "zapret: $_s works direct without any bypass"
+		fi
 	fi
 	# The last working strategy goes first, then the policy list.
 	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.strategies[*]'; } | awk '!seen[$0]++' > "$RUN/strategies.$_s"
@@ -588,13 +618,14 @@ cmd_search() { # svc
 		$NFQWS --dry-run --qnum=$QNUM $(expand_args "$_st") >/dev/null 2>&1 || { log "zapret: #$_n invalid for this nfqws"; continue; }
 		nfqws_start "$(nfqws_cmdline "$_s" "$_st")" || continue
 		sleep 1
-		if svc_test "$_s" && svc_test "$_s"; then
+		if svc_check "$_s" 3; then
 			_found="$_st"
 			log "zapret: $_s works with #$_n: $_st"
 			break
 		fi
 	done < "$RUN/strategies.$_s"
 
+	date +%s > "$RUN/decided.$_s"
 	if [ "$_plain" = 1 ]; then
 		svc_set_state "$_s" direct
 		: > "$ETC/zap/$_s.args"
@@ -606,7 +637,6 @@ cmd_search() { # svc
 	fi
 	nfqws_start "$(nfqws_cmdline)"
 	apply_overrides
-	rm -f "$RUN/fails.$_s"
 	lock_free zapret; trap - EXIT
 	[ -n "$_found" ] || [ "$_plain" = 1 ]
 }
@@ -615,7 +645,7 @@ cmd_search() { # svc
 dns_ok() { nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; }
 
 cmd_watch() {
-	local _at _f _last _m _need_nfqws _s _tick
+	local _at _f _fl _last _m _s _tick
 	[ "$(cfg enabled)" = 1 ] || return 0
 	[ -s "$ACT/config.json" ] || { cmd_update sub >/dev/null 2>&1; return 0; }
 	lock_take watch 300 || return 0
@@ -649,30 +679,34 @@ cmd_watch() {
 	apply_overrides
 
 	# 3. zapret. The direct-path test costs ~128 KB, so it runs every
-	#    second pass (4 min); a failure is re-checked on the next pass.
+	#    second pass (4 min). A failed try is retried right away on other
+	#    addresses: only three failures in a row mean the bypass is gone.
 	_tick=$(( $(cat "$RUN/tick" 2>/dev/null || echo 0) + 1 ))
 	echo $_tick > "$RUN/tick"
-	_need_nfqws=0
 	for _s in youtube discord; do
 		_m="$(svc_mode "$_s")"
 		[ "$_m" = vpn ] && continue
 		if [ "$(svc_state "$_s")" = direct ]; then
-			[ -s "$ETC/zap/$_s.args" ] && _need_nfqws=1
-			if [ $((_tick % 2)) = 1 ] && [ ! -f "$RUN/fails.$_s" ]; then
-				continue
+			[ $((_tick % 2)) = 1 ] && continue
+			svc_alive "$_s" && continue
+			log "watch: $_s stopped working direct (3 tries), switching to VPN"
+			# A "no bypass needed" verdict that did not last is a fluke
+			# of the DPI: do not trust it again for a day.
+			if [ ! -s "$ETC/zap/$_s.args" ]; then
+				date +%s > "$ETC/zap/$_s.noplain"
 			fi
-			if svc_test "$_s"; then
-				rm -f "$RUN/fails.$_s"
+			svc_set_state "$_s" vpn
+			apply_overrides
+			nfqws_start "$(nfqws_cmdline)"
+			# Three failovers in six hours: stay in VPN until the next
+			# scheduled search instead of flapping.
+			echo "$(now)" >> "$RUN/flaps.$_s"
+			_fl=$(awk -v t=$(( $(now) - 21600 )) '$1 > t' "$RUN/flaps.$_s" | wc -l)
+			if [ "$_fl" -ge 3 ]; then
+				log "watch: $_s flapped $_fl times in 6h, keeping it in VPN for now"
+				date +%s > "$ETC/zap/$_s.searched"
 			else
-				_f=$(( $(cat "$RUN/fails.$_s" 2>/dev/null || echo 0) + 1 ))
-				echo $_f > "$RUN/fails.$_s"
-				if [ $_f -ge 2 ]; then
-					log "watch: $_s stopped working direct, switching to VPN"
-					svc_set_state "$_s" vpn
-					apply_overrides
-					nfqws_start "$(nfqws_cmdline)"
-					spawn_search "$_s"
-				fi
+				spawn_search "$_s"
 			fi
 		else
 			# In VPN: look for a strategy again every 6 hours.
@@ -680,7 +714,8 @@ cmd_watch() {
 			[ $(( $(now) - _at )) -gt 21600 ] && spawn_search "$_s"
 		fi
 	done
-	if [ $_need_nfqws = 1 ] && ! nfqws_running; then
+	# nfqws died on its own? Not while a search owns it.
+	if [ ! -d "$RUN/lock.zapret" ] && [ -n "$(nfqws_cmdline)" ] && ! nfqws_running; then
 		log "watch: nfqws was not running, starting"
 		nfqws_start "$(nfqws_cmdline)"
 	fi
