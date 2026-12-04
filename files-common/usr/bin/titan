@@ -272,6 +272,7 @@ cmd_update() {
 		if regen "$RUN/sub.new"; then
 			cp "$RUN/sub.new" "$ETC/sub.raw"
 			mv "$RUN/sub.info.new" "$ETC/sub.info"
+			if expired_by_header "$ETC/sub.info"; then set_unpaid 1; else set_unpaid 0; fi
 			date +%s > "$ETC/updated.at"
 			rm -f "$ETC/last_error"
 			if [ "$REGEN_CHANGED" = 1 ]; then
@@ -281,6 +282,7 @@ cmd_update() {
 		else
 			_e="$(jsonfilter -i "$RUN/gen.json" -e '@.error' 2>/dev/null)"
 			echo "${_e:-regen}" > "$ETC/last_error"
+			[ "$_e" = unpaid ] && set_unpaid 1
 			# Keep the expiry date fresh even when the nodes are unusable:
 			# the panel shows it next to "not paid".
 			mv "$RUN/sub.info.new" "$ETC/sub.info" 2>/dev/null
@@ -291,6 +293,10 @@ cmd_update() {
 	else
 		mv "$RUN/sub.info.new" "$ETC/sub.info"
 		date +%s > "$ETC/updated.at"
+		# Same body as last time: the end date may still have passed.
+		if expired_by_header "$ETC/sub.info"; then set_unpaid 1
+		elif [ ! -s "$ETC/last_error" ]; then set_unpaid 0
+		fi
 	fi
 	rm -f "$RUN/sub.new"
 	lock_free update; trap - EXIT
@@ -427,6 +433,40 @@ valid_node() {
 
 svc_state() { cat "$ETC/zap/$1.state" 2>/dev/null || echo vpn; }
 
+# Not paid: the bypass is part of the paid service. YouTube and Discord
+# then go to the tunnel, which does not let an expired user in.
+is_unpaid() { [ -f "$ETC/unpaid" ]; }
+
+# What a service really uses right now.
+svc_eff_state() {
+	if is_unpaid; then echo vpn; else svc_state "$1"; fi
+}
+
+# Set or clear the flag from the latest subscription answer; apply the
+# consequence at once when it changes.
+set_unpaid() { # 1|0
+	if [ "$1" = 1 ]; then
+		is_unpaid && return 0
+		touch "$ETC/unpaid"
+		log "subscription not paid: YouTube and Discord bypass off"
+	else
+		is_unpaid || return 0
+		rm -f "$ETC/unpaid"
+		log "subscription paid: bypass back on"
+	fi
+	if pidof xray >/dev/null; then
+		apply_overrides
+		nfqws_start "$(nfqws_cmdline)"
+	fi
+}
+
+# expire from subscription-userinfo: 0 or empty means no end date.
+expired_by_header() { # info file
+	local _e
+	_e="$(sed -n 's/^expire=//p' "$1" 2>/dev/null)"
+	[ -n "$_e" ] && [ "$_e" -gt 0 ] 2>/dev/null && [ "$_e" -lt "$(now)" ]
+}
+
 # Apply the runtime choices: chosen node and which services go direct.
 apply_overrides() {
 	local _b _s _srv
@@ -441,7 +481,7 @@ apply_overrides() {
 	fi
 	for _s in youtube discord; do
 		_b=yt; [ "$_s" = discord ] && _b=dc
-		if [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_state "$_s")" = direct ]; then
+		if [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_eff_state "$_s")" = direct ]; then
 			bo_set $_b direct
 		elif [ "$_srv" != auto ]; then
 			bo_set $_b "$_srv"
@@ -472,7 +512,7 @@ nfqws_cmdline() { # [svc candidate_args]
 		_a=""
 		if [ -n "${1:-}" ] && [ "$1" = "$_s" ]; then
 			_a="$2"
-		elif [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_state "$_s")" = direct ]; then
+		elif [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_eff_state "$_s")" = direct ]; then
 			_a="$(svc_args "$_s")"
 		fi
 		[ -n "$_a" ] || continue
@@ -603,6 +643,10 @@ svc_set_state() { # svc state [args]
 cmd_search() { # svc
 	local _found _n _np _plain _prev _s _st
 	_s="$1"
+	if is_unpaid; then
+		log "zapret: $_s search skipped, subscription not paid"
+		return 1
+	fi
 	lock_take zapret 1200 || { echo "busy"; return 1; }
 	trap 'lock_free zapret' EXIT
 	date +%s > "$ETC/zap/$_s.searched"
@@ -742,7 +786,7 @@ cmd_watch() {
 	# 2. Subscription and nodes.
 	#    Not paid or broken: re-read every 5 minutes, so a payment
 	#    shows up within minutes instead of at the next 3-hour run.
-	if [ -s "$ETC/last_error" ]; then
+	if [ -s "$ETC/last_error" ] || is_unpaid; then
 		update_every 300
 	fi
 	node_states > "$RUN/nodes.state"
@@ -755,7 +799,9 @@ cmd_watch() {
 		[ -f "$RUN/all_dead" ] || log "watch: no node answers"
 		touch "$RUN/all_dead"
 		update_every 900
-		for _s in youtube discord; do
+		# Not for an expired user: his nodes are dead because he has
+		# not paid, and a free bypass is exactly what must not happen.
+		is_unpaid || for _s in youtube discord; do
 			[ "$(svc_mode "$_s")" = vpn ] && continue
 			[ "$(svc_state "$_s")" = vpn ] || continue
 			_at=$(cat "$ETC/zap/$_s.searched" 2>/dev/null || echo 0)
@@ -786,7 +832,7 @@ cmd_watch() {
 	#    addresses: only three failures in a row mean the bypass is gone.
 	_tick=$(( $(cat "$RUN/tick" 2>/dev/null || echo 0) + 1 ))
 	echo $_tick > "$RUN/tick"
-	for _s in youtube discord; do
+	is_unpaid || for _s in youtube discord; do
 		_m="$(svc_mode "$_s")"
 		[ "$_m" = vpn ] && continue
 		if [ "$(svc_state "$_s")" = direct ]; then
@@ -818,7 +864,9 @@ cmd_watch() {
 		fi
 	done
 	# nfqws died on its own? Not while a search owns it.
-	if [ ! -d "$RUN/lock.zapret" ] && [ -n "$(nfqws_cmdline)" ] && ! nfqws_running; then
+	if is_unpaid && nfqws_running; then
+		nfqws_start ""
+	elif [ ! -d "$RUN/lock.zapret" ] && [ -n "$(nfqws_cmdline)" ] && ! nfqws_running; then
 		log "watch: nfqws was not running, starting"
 		nfqws_start "$(nfqws_cmdline)"
 	fi
@@ -864,11 +912,7 @@ cmd_status() {
 	_exp="$(sed -n 's/^expire=//p' "$ETC/sub.info" 2>/dev/null)"
 	_upd="$(cat "$ETC/updated.at" 2>/dev/null)"
 	_err="$(cat "$ETC/last_error" 2>/dev/null)"
-	_unpaid=false
-	if jsonfilter -i "$RUN/gen.json" -e '@.unpaid' 2>/dev/null | grep -q true \
-	   && jsonfilter -i "$RUN/gen.json" -e '@.ok' 2>/dev/null | grep -q false; then
-		_unpaid=true
-	fi
+	_unpaid=false; is_unpaid && _unpaid=true
 	_n=0; [ -s "$ACT/nodes.json" ] && _n=$(jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' | wc -l)
 	printf '{"enabled":%s,"running":%s,"failopen":%s,"nodes":%s,"server":"%s","unpaid":%s,"expire":%s,"updated":%s,"error":"%s","services":{' \
 		"$_en" "$_run" "$_fo" "$_n" "$(json_str "$(cfg server)")" "$_unpaid" \
@@ -880,7 +924,7 @@ cmd_status() {
 		_searching=false; [ -d "$RUN/lock.zapret" ] && _searching=true
 		_bypass=false; [ -s "$ETC/zap/$_s.args" ] && _bypass=true
 		printf '"%s":{"mode":"%s","state":"%s","bypass":%s,"searching":%s}' \
-			"$_s" "$(svc_mode "$_s")" "$(svc_state "$_s")" "$_bypass" "$_searching"
+			"$_s" "$(svc_mode "$_s")" "$(svc_eff_state "$_s")" "$_bypass" "$_searching"
 	done
 	echo '}}'
 }
