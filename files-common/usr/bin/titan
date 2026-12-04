@@ -543,7 +543,7 @@ svc_set_state() { # svc state [args]
 }
 
 cmd_search() { # svc
-	local _found _n _prev _s _st
+	local _found _n _plain _prev _s _st
 	_s="$1"
 	lock_take zapret 1200 || { echo "busy"; return 1; }
 	trap 'lock_free zapret' EXIT
@@ -555,11 +555,21 @@ cmd_search() { # svc
 	apply_overrides
 
 	_found=""
+	_plain=0
 	_prev="$(svc_args "$_s")"
+
+	# Some lines do not block the service at all: then no strategy is
+	# the best strategy — nothing to break, nothing to burn CPU on.
+	nfqws_start "$(nfqws_cmdline "$_s" "")"
+	sleep 1
+	if svc_test "$_s" && svc_test "$_s"; then
+		_plain=1
+		log "zapret: $_s works direct without any bypass"
+	fi
 	# The last working strategy goes first, then the policy list.
 	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.strategies[*]'; } | awk '!seen[$0]++' > "$RUN/strategies.$_s"
 	_n=0
-	while IFS= read -r _st; do
+	while [ "$_plain" = 0 ] && IFS= read -r _st; do
 		[ -n "$_st" ] || continue
 		_n=$((_n + 1))
 		# shellcheck disable=SC2086
@@ -573,7 +583,10 @@ cmd_search() { # svc
 		fi
 	done < "$RUN/strategies.$_s"
 
-	if [ -n "$_found" ]; then
+	if [ "$_plain" = 1 ]; then
+		svc_set_state "$_s" direct
+		: > "$ETC/zap/$_s.args"
+	elif [ -n "$_found" ]; then
 		svc_set_state "$_s" direct "$_found"
 	else
 		svc_set_state "$_s" vpn
@@ -583,7 +596,7 @@ cmd_search() { # svc
 	apply_overrides
 	rm -f "$RUN/fails.$_s"
 	lock_free zapret; trap - EXIT
-	[ -n "$_found" ]
+	[ -n "$_found" ] || [ "$_plain" = 1 ]
 }
 
 # ── health check (cron) ──────────────────────────────────────────
@@ -632,7 +645,7 @@ cmd_watch() {
 		_m="$(svc_mode "$_s")"
 		[ "$_m" = vpn ] && continue
 		if [ "$(svc_state "$_s")" = direct ]; then
-			_need_nfqws=1
+			[ -s "$ETC/zap/$_s.args" ] && _need_nfqws=1
 			if [ $((_tick % 2)) = 1 ] && [ ! -f "$RUN/fails.$_s" ]; then
 				continue
 			fi
@@ -694,7 +707,7 @@ cmd_nodes() {
 }
 
 cmd_status() {
-	local _en _err _exp _first _fo _n _run _s _searching _unpaid _upd
+	local _bypass _en _err _exp _first _fo _n _run _s _searching _unpaid _upd
 	_en=false; [ "$(cfg enabled)" = 1 ] && _en=true
 	_run=false; pidof xray >/dev/null && _run=true
 	_fo=false; [ -f "$RUN/failopen" ] && _fo=true
@@ -715,8 +728,9 @@ cmd_status() {
 		[ "$_first" = 1 ] || printf ','
 		_first=0
 		_searching=false; [ -d "$RUN/lock.zapret" ] && _searching=true
-		printf '"%s":{"mode":"%s","state":"%s","searching":%s}' \
-			"$_s" "$(svc_mode "$_s")" "$(svc_state "$_s")" "$_searching"
+		_bypass=false; [ -s "$ETC/zap/$_s.args" ] && _bypass=true
+		printf '"%s":{"mode":"%s","state":"%s","bypass":%s,"searching":%s}' \
+			"$_s" "$(svc_mode "$_s")" "$(svc_state "$_s")" "$_bypass" "$_searching"
 	done
 	echo '}}'
 }

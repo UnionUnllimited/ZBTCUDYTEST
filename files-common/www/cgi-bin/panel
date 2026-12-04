@@ -1962,7 +1962,8 @@ svc_text(){
   _sr="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.searching" 2>/dev/null)"
   if [ "$_sr" = "true" ]; then printf '%s' "ищем обход…"
   elif [ "$_md" = "vpn" ]; then printf '%s' "через VPN"
-  elif [ "$_st" = "direct" ]; then printf '%s' "напрямую, обход"
+  elif [ "$_st" = "direct" ] && [ "$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.bypass" 2>/dev/null)" = "true" ]; then printf '%s' "напрямую, обход"
+  elif [ "$_st" = "direct" ]; then printf '%s' "напрямую"
   else printf '%s' "через VPN"
   fi
 }

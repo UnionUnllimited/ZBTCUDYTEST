@@ -525,7 +525,14 @@ push(outbounds,
 	  streamSettings: { sockopt: { mark: MARK_XRAY } } },
 	{ tag: 'block', protocol: 'blackhole' },
 	{ tag: 'dns-out', protocol: 'dns',
-	  settings: { nonIPQuery: 'skip', blockTypes: [ 65 ] },
+	  // HTTPS records (65) get an empty answer: they can carry real
+	  // address hints that would bypass FakeDNS. A/AAAA are ours, any
+	  // other type goes upstream untouched.
+	  settings: { rules: [
+		{ action: 'return', qType: 65, rCode: 0 },
+		{ action: 'hijack', qType: '1,28' },
+		{ action: 'direct' }
+	  ] },
 	  streamSettings: { sockopt: { mark: MARK_XRAY } } }
 );
 
