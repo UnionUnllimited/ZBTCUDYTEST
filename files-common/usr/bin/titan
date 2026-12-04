@@ -431,6 +431,8 @@ svc_state() { cat "$ETC/zap/$1.state" 2>/dev/null || echo vpn; }
 apply_overrides() {
 	local _b _s _srv
 	_srv="$(cfg server)"
+	# The chosen node is dead: ride on auto until it answers again.
+	[ -f "$RUN/server_fallback" ] && _srv=auto
 	if [ -n "$_srv" ] && [ "$_srv" != auto ] && valid_node "$_srv"; then
 		bo_set auto "$_srv"
 	else
@@ -661,8 +663,43 @@ cmd_search() { # svc
 # ── health check (cron) ──────────────────────────────────────────
 dns_ok() { nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; }
 
+# Is there internet at all, past xray? Without it nothing is broken on
+# our side: restarting or failing open would only add noise.
+wan_ok() {
+	nslookup ya.ru 77.88.8.8 >/dev/null 2>&1 && return 0
+	ping -c 1 -W 2 77.88.8.8 >/dev/null 2>&1 && return 0
+	ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1
+}
+
+# Observatory verdicts, one "tag true|false" line per probed node.
+# "alive" is omitted from the JSON when false, so a node counts as
+# probed by its outbound_tag; unprobed nodes (fresh start) are left out.
+node_states() {
+	local _vars _tag
+	_vars="$(curl -s -m 3 "$METRICS" 2>/dev/null)"
+	[ -n "$_vars" ] || return 0
+	for _tag in $(jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' 2>/dev/null); do
+		[ -n "$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].outbound_tag" 2>/dev/null)" ] || continue
+		if [ "$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].alive" 2>/dev/null)" = true ]; then
+			echo "$_tag true"
+		else
+			echo "$_tag false"
+		fi
+	done
+}
+
+# Run `titan update sub` in the background, at most every $1 seconds.
+update_every() {
+	local _last
+	_last=$(cat "$RUN/sub_try_at" 2>/dev/null || echo 0)
+	[ $(( $(now) - _last )) -ge "$1" ] || return 0
+	[ -d "$RUN/lock.update" ] && return 0
+	now > "$RUN/sub_try_at"
+	( setsid /usr/bin/titan update sub </dev/null >/dev/null 2>&1 & )
+}
+
 cmd_watch() {
-	local _at _f _fl _last _m _s _tick
+	local _alive _at _f _fl _last _m _s _srv _tick _total
 	[ "$(cfg enabled)" = 1 ] || return 0
 	[ -s "$ACT/config.json" ] || { cmd_update sub >/dev/null 2>&1; return 0; }
 	lock_take watch 300 || return 0
@@ -672,9 +709,19 @@ cmd_watch() {
 	#    keeps working, only blocked sites stop — then try to recover.
 	if pidof xray >/dev/null && dns_ok; then
 		rm -f "$RUN/dns_fail"
+		[ -f "$RUN/wan_down" ] && rm -f "$RUN/wan_down" && log "watch: internet is back"
 		if [ -f "$RUN/failopen" ]; then
 			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
 		fi
+	elif ! wan_ok; then
+		# The provider is down. Nothing of ours to fix; everything comes
+		# back by itself when the line does.
+		if [ ! -f "$RUN/wan_down" ]; then
+			log "watch: no internet on WAN, waiting"
+			touch "$RUN/wan_down"
+		fi
+		lock_free watch; trap - EXIT
+		return 0
 	else
 		_f=$(( $(cat "$RUN/dns_fail" 2>/dev/null || echo 0) + 1 ))
 		echo $_f > "$RUN/dns_fail"
@@ -692,7 +739,46 @@ cmd_watch() {
 		return 0
 	fi
 
-	# 2. Runtime choices may be lost after a crash: re-apply cheaply.
+	# 2. Subscription and nodes.
+	#    Not paid or broken: re-read every 5 minutes, so a payment
+	#    shows up within minutes instead of at the next 3-hour run.
+	if [ -s "$ETC/last_error" ]; then
+		update_every 300
+	fi
+	node_states > "$RUN/nodes.state"
+	_alive=$(grep -c ' true$' "$RUN/nodes.state")
+	_total=$(grep -c . "$RUN/nodes.state")
+	if [ "$_total" -gt 0 ] && [ "$_alive" = 0 ]; then
+		# Every node is down: maybe the hosts moved, ask for the
+		# subscription again; and services waiting in VPN may well
+		# work direct, so look for a bypass now rather than in 6 hours.
+		[ -f "$RUN/all_dead" ] || log "watch: no node answers"
+		touch "$RUN/all_dead"
+		update_every 900
+		for _s in youtube discord; do
+			[ "$(svc_mode "$_s")" = vpn ] && continue
+			[ "$(svc_state "$_s")" = vpn ] || continue
+			_at=$(cat "$ETC/zap/$_s.searched" 2>/dev/null || echo 0)
+			[ $(( $(now) - _at )) -gt 1800 ] && spawn_search "$_s"
+		done
+	elif [ -f "$RUN/all_dead" ]; then
+		rm -f "$RUN/all_dead"
+		log "watch: nodes answer again"
+	fi
+	#    The node the client picked is dead: auto until it is back.
+	_srv="$(cfg server)"
+	if [ -n "$_srv" ] && [ "$_srv" != auto ]; then
+		if grep -q "^$_srv false$" "$RUN/nodes.state" && [ "$_alive" -gt 0 ]; then
+			[ -f "$RUN/server_fallback" ] || log "watch: $_srv is down, using auto meanwhile"
+			touch "$RUN/server_fallback"
+		elif [ -f "$RUN/server_fallback" ] && grep -q "^$_srv true$" "$RUN/nodes.state"; then
+			rm -f "$RUN/server_fallback"
+			log "watch: $_srv is back"
+		fi
+	else
+		rm -f "$RUN/server_fallback"
+	fi
+	#    Runtime choices may be lost after a crash: re-apply cheaply.
 	apply_overrides
 
 	# 3. zapret. The direct-path test costs ~128 KB, so it runs every
@@ -811,6 +897,7 @@ server)
 	[ -n "${2:-}" ] || { echo "usage: titan server <tag|auto>"; exit 1; }
 	if [ "$2" != auto ] && ! valid_node "$2"; then echo "unknown node"; exit 1; fi
 	uci set titan.main.server="$2"; uci commit titan
+	rm -f "$RUN/server_fallback"
 	apply_overrides
 	log "server set to $2" ;;
 sub)
