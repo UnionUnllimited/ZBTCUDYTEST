@@ -1,0 +1,44 @@
+#!/bin/sh /etc/rc.common
+# Titan: xray under procd. The rules (nftables, policy routing) are put
+# up by `titan post-start` once xray answers, and taken down on stop, so
+# a stopped or crashed service never leaves DNS pointing at nothing.
+
+USE_PROCD=1
+START=99
+STOP=10
+
+CONF=/etc/titan/active/config.json
+
+start_service() {
+	[ "$(uci -q get titan.main.enabled)" = 1 ] || { /usr/bin/titan net-down; return 0; }
+	if [ ! -s "$CONF" ]; then
+		# First boot: nothing validated yet. `titan watch` fetches the
+		# subscription and starts us once a config passes the test.
+		logger -t titan "no active config yet, waiting for the first update"
+		return 0
+	fi
+
+	procd_open_instance xray
+	procd_set_param command /usr/bin/xray run -c "$CONF"
+	procd_set_param env XRAY_LOCATION_ASSET=/usr/share/titan
+	# Restart forever, but no faster than every 5 s.
+	procd_set_param respawn 3600 5 0
+	procd_set_param limits nofile="16384 16384"
+	procd_set_param stdout 0
+	procd_set_param stderr 1
+	procd_close_instance
+
+	procd_open_instance post
+	procd_set_param command /usr/bin/titan post-start
+	procd_close_instance
+}
+
+stop_service() {
+	/usr/bin/titan net-down
+	killall -q nfqws 2>/dev/null
+	rm -f /tmp/titan/nfqws.pid
+}
+
+# No uci reload trigger on purpose: `titan server` and friends commit
+# to /etc/config/titan and switch nodes live through the xray API. A
+# trigger would restart xray and drop every connection on each click.

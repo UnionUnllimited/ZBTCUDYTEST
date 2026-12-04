@@ -1,0 +1,733 @@
+#!/bin/sh
+# ═══════════════════════════════════════════════════════════════════
+#  titan — the router's VPN control in one place.
+#
+#  Subscription, policy and lists, xray, zapret, health checks.
+#  The panel, cron and access_ctl.sh all go through this script, so
+#  every change happens under one lock and in one order.
+#
+#    titan update [full|sub] [force]  fetch, validate, swap, restart
+#    titan status                     JSON for the panel
+#    titan nodes                      JSON: nodes with ping
+#    titan server <tag|auto>          pick a node (no restart)
+#    titan sub <url>                  set subscription URL and update
+#    titan on | off                   tunnel on/off
+#    titan svc <youtube|discord> <auto|vpn|direct>
+#    titan search <youtube|discord>   find a zapret strategy now
+#    titan watch                      cron health check (every 2 min)
+#    titan post-start                 run by procd after xray starts
+#    titan net-up | net-down          nftables + policy routing
+# ═══════════════════════════════════════════════════════════════════
+
+set -u
+
+ETC=/etc/titan
+ACT=$ETC/active
+LISTS=$ETC/lists
+RUN=/tmp/titan
+STG=$RUN/stage
+SHARE=/usr/share/titan
+XRAY=/usr/bin/xray
+NFQWS=/usr/bin/nfqws
+API=127.0.0.1:10085
+METRICS=http://127.0.0.1:10086/debug/vars
+TPROXY_PORT=12345
+DNS_PORT=5300
+QNUM=200
+MARK_TPROXY=0x1000
+MARK_XRAY=0x2000
+RT_TABLE=100
+TEST_PORTS=61000-61099
+LAN_IF=br-lan
+
+mkdir -p "$RUN" "$ETC" "$ACT" "$LISTS" "$ETC/zap"
+
+# ── logging ──────────────────────────────────────────────────────
+log() {
+	logger -t titan "$*"
+	printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$RUN/titan.log"
+	# Keep the RAM log short.
+	if [ "$(wc -c < "$RUN/titan.log" 2>/dev/null || echo 0)" -gt 65536 ]; then
+		tail -n 300 "$RUN/titan.log" > "$RUN/titan.log.tmp" && mv "$RUN/titan.log.tmp" "$RUN/titan.log"
+	fi
+}
+
+cfg() { uci -q get "titan.main.$1"; }
+now() { date +%s; }
+uptime_s() { read -r _u _r < /proc/uptime; echo "${_u%%.*}"; }
+
+# ── locks ────────────────────────────────────────────────────────
+# mkdir is atomic; a lock older than its limit belongs to a dead run.
+lock_take() {
+	_l="$RUN/lock.$1"; _max="$2"
+	if mkdir "$_l" 2>/dev/null; then
+		uptime_s > "$_l/at"; echo $$ > "$_l/pid"
+		return 0
+	fi
+	_at=$(cat "$_l/at" 2>/dev/null || echo 0)
+	_pid=$(cat "$_l/pid" 2>/dev/null || echo 0)
+	_age=$(( $(uptime_s) - _at ))
+	if [ "$_age" -gt "$_max" ] || [ "$_age" -lt 0 ] || ! kill -0 "$_pid" 2>/dev/null; then
+		rm -rf "$_l"
+		mkdir "$_l" 2>/dev/null || return 1
+		uptime_s > "$_l/at"; echo $$ > "$_l/pid"
+		return 0
+	fi
+	return 1
+}
+lock_free() { rm -rf "$RUN/lock.$1"; }
+
+# ── downloads ────────────────────────────────────────────────────
+UA="$(cfg user_agent)"; [ -n "$UA" ] || UA=passwall
+
+fetch() { # url out [headers]
+	if [ -n "${3:-}" ]; then
+		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -D "$3" -o "$2" "$1" 2>/dev/null
+	else
+		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -o "$2" "$1" 2>/dev/null
+	fi
+}
+
+# fetch_any out min_lines url... — first mirror that gives enough lines.
+fetch_any() {
+	_out="$1"; _min="$2"; shift 2
+	for _u in "$@"; do
+		rm -f "$_out.tmp"
+		if fetch "$_u" "$_out.tmp"; then
+			_n=$(grep -c . "$_out.tmp" 2>/dev/null || echo 0)
+			if [ "$_n" -ge "$_min" ]; then
+				mv "$_out.tmp" "$_out"
+				return 0
+			fi
+			log "list $_u: only $_n lines, need $_min"
+		fi
+	done
+	rm -f "$_out.tmp"
+	return 1
+}
+
+policy_file() {
+	if [ -s "$ETC/policy.json" ]; then echo "$ETC/policy.json"; else echo "$SHARE/policy.json"; fi
+}
+pq() { jsonfilter -i "$(policy_file)" -e "$1" 2>/dev/null; }
+
+# ── subscription ─────────────────────────────────────────────────
+sub_url() {
+	_u="$(cfg sub_url)"
+	case "$_u" in ""|__*) return 1 ;; esac
+	echo "$_u"
+}
+
+hdr() { # file name -> value (case-insensitive header)
+	grep -i "^$2:" "$1" 2>/dev/null | tail -n 1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//'
+}
+
+# Download the subscription into $RUN/sub.new. Returns 1 on failure.
+fetch_sub() {
+	_url="$(sub_url)" || { log "no subscription URL"; return 1; }
+	rm -f "$RUN/sub.new" "$RUN/sub.hdr"
+	fetch "$_url" "$RUN/sub.new" "$RUN/sub.hdr" || { log "subscription download failed"; return 1; }
+	[ "$(wc -c < "$RUN/sub.new")" -gt 16 ] || { log "subscription is empty"; return 1; }
+	# subscription-userinfo: upload=0; download=0; total=0; expire=1735689600
+	_info="$(hdr "$RUN/sub.hdr" subscription-userinfo)"
+	_exp="$(echo "$_info" | tr ';' '\n' | sed -n 's/^ *expire=\([0-9]*\).*/\1/p')"
+	_pol="$(hdr "$RUN/sub.hdr" titan-policy-url)"
+	{
+		echo "expire=${_exp:-}"
+		echo "policy_url=${_pol:-}"
+		echo "fetched=$(now)"
+	} > "$RUN/sub.info.new"
+	return 0
+}
+
+fetch_policy() {
+	_pu="$(cfg policy_url)"
+	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$RUN/sub.info.new" 2>/dev/null)"
+	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$ETC/sub.info" 2>/dev/null)"
+	[ -n "$_pu" ] || return 0
+	if fetch "$_pu" "$RUN/policy.new" && jsonfilter -i "$RUN/policy.new" -e '@.version' >/dev/null 2>&1; then
+		if ! cmp -s "$RUN/policy.new" "$ETC/policy.json"; then
+			mv "$RUN/policy.new" "$ETC/policy.json"
+			log "policy updated from $_pu"
+		fi
+	else
+		log "policy download failed ($_pu), keeping the old one"
+	fi
+	rm -f "$RUN/policy.new"
+}
+
+update_lists() {
+	_i=0
+	for _name in $(pq '@.domain_lists[*].name'); do
+		_min=$(pq "@.domain_lists[$_i].min_lines"); [ -n "$_min" ] || _min=1
+		# shellcheck disable=SC2046
+		fetch_any "$LISTS/$_name.txt" "$_min" $(pq "@.domain_lists[$_i].urls[*]") \
+			|| log "list $_name: all mirrors failed, keeping the old copy"
+		_i=$((_i + 1))
+	done
+	for _svc in youtube discord; do
+		# shellcheck disable=SC2046
+		fetch_any "$LISTS/svc-$_svc.txt" 5 $(pq "@.services.$_svc.list_urls[*]") \
+			|| log "list $_svc: download failed, keeping the old copy"
+	done
+	_i=0
+	for _name in $(pq '@.ip_lists[*].name'); do
+		_min=$(pq "@.ip_lists[$_i].min_lines"); [ -n "$_min" ] || _min=1
+		# shellcheck disable=SC2046
+		fetch_any "$LISTS/ip-$_name.lst" "$_min" $(pq "@.ip_lists[$_i].urls[*]") \
+			|| log "ip list $_name: all mirrors failed, keeping the old copy"
+		_i=$((_i + 1))
+	done
+	date +%s > "$ETC/lists.at"
+}
+
+# Merge IP lists into one file of IPv4 networks.
+build_proxy4() {
+	cat "$LISTS"/ip-*.lst 2>/dev/null \
+		| tr -d '\r' \
+		| grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$' \
+		| sort -u > "$1"
+}
+
+# Build a candidate into $STG from a subscription body, test it with
+# xray, and only then move it into $ACT. Returns 0 if $ACT changed.
+REGEN_CHANGED=0
+regen() { # sub_file
+	REGEN_CHANGED=0
+	rm -rf "$STG"; mkdir -p "$STG"
+	if ! ucode "$SHARE/gen.uc" "$1" "$(policy_file)" "$LISTS" "$STG" \
+		"$(cfg keep_filter)" "$(cfg unpaid_marker)" >> "$RUN/titan.log" 2>&1; then
+		cp "$STG/gen.json" "$RUN/gen.json" 2>/dev/null
+		log "config generation failed: $(jsonfilter -i "$STG/gen.json" -e '@.error' 2>/dev/null)"
+		return 1
+	fi
+	cp "$STG/gen.json" "$RUN/gen.json"
+	if ! "$XRAY" run -test -c "$STG/config.json.new" > "$RUN/xray-test.log" 2>&1; then
+		log "xray rejected the new config: $(tail -n 3 "$RUN/xray-test.log" | tr '\n' ' ')"
+		return 1
+	fi
+	build_proxy4 "$STG/proxy4.txt"
+	for _f in config.json nodes.json youtube.hosts discord.hosts; do
+		if ! cmp -s "$STG/$_f.new" "$ACT/$_f"; then
+			mv "$STG/$_f.new" "$ACT/$_f"
+			REGEN_CHANGED=1
+		fi
+	done
+	if ! cmp -s "$STG/proxy4.txt" "$ACT/proxy4.txt"; then
+		mv "$STG/proxy4.txt" "$ACT/proxy4.txt"
+		[ "$REGEN_CHANGED" = 1 ] || load_proxy4
+	fi
+	cp "$STG/gen.json" "$ACT/gen.json"
+	rm -rf "$STG"
+	return 0
+}
+
+cmd_update() {
+	_what="${1:-sub}"; _force="${2:-}"
+	lock_take update 900 || { echo "busy"; return 1; }
+	trap 'lock_free update' EXIT
+
+	fetch_sub || { lock_free update; trap - EXIT; return 1; }
+	fetch_policy
+	if [ "$_what" = full ] || [ ! -s "$LISTS/ru-blocked.txt" ]; then
+		update_lists
+	fi
+
+	_sub_changed=0
+	cmp -s "$RUN/sub.new" "$ETC/sub.raw" || _sub_changed=1
+	if [ "$_sub_changed" = 1 ] || [ "$_what" = full ] || [ -n "$_force" ] || [ ! -s "$ACT/config.json" ]; then
+		if regen "$RUN/sub.new"; then
+			cp "$RUN/sub.new" "$ETC/sub.raw"
+			mv "$RUN/sub.info.new" "$ETC/sub.info"
+			date +%s > "$ETC/updated.at"
+			rm -f "$ETC/last_error"
+			if [ "$REGEN_CHANGED" = 1 ]; then
+				log "config changed, restarting xray"
+				service_restart
+			fi
+		else
+			echo "regen" > "$ETC/last_error"
+			# The new subscription is broken: the old cache stays in use.
+			lock_free update; trap - EXIT
+			return 1
+		fi
+	else
+		mv "$RUN/sub.info.new" "$ETC/sub.info"
+		date +%s > "$ETC/updated.at"
+	fi
+	rm -f "$RUN/sub.new"
+	lock_free update; trap - EXIT
+	return 0
+}
+
+service_restart() {
+	if [ "$(cfg enabled)" = 1 ]; then
+		/etc/init.d/titan restart >/dev/null 2>&1
+	fi
+}
+
+# ── nftables and routing ─────────────────────────────────────────
+net_up() {
+	nft delete table ip titan 2>/dev/null
+	nft -f - <<-EOF
+	table ip titan {
+		set proxy4 { type ipv4_addr; flags interval; auto-merge; }
+		set bypass4 {
+			type ipv4_addr; flags interval; auto-merge;
+			elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+			             169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 }
+		}
+		chain dns_pre {
+			type nat hook prerouting priority dstnat - 5; policy accept;
+			iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 redirect to :$DNS_PORT
+		}
+		chain dns_out {
+			type nat hook output priority -105; policy accept;
+			meta mark & $MARK_XRAY == $MARK_XRAY return
+			ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 redirect to :$DNS_PORT
+		}
+		chain pre {
+			type filter hook prerouting priority mangle; policy accept;
+			iifname != { "$LAN_IF", "lo" } return
+			meta mark & $MARK_XRAY == $MARK_XRAY return
+			ip daddr @bypass4 return
+			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
+			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
+		}
+		chain out {
+			type route hook output priority mangle; policy accept;
+			meta mark & $MARK_XRAY == $MARK_XRAY return
+			meta mark & 0x40000000 == 0x40000000 return
+			tcp sport $TEST_PORTS return
+			ip daddr @bypass4 return
+			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY
+			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY
+		}
+		chain fwd {
+			type filter hook forward priority filter - 1; policy accept;
+			iifname "$LAN_IF" tcp dport 853 reject with tcp reset
+		}
+		chain zq_post { type filter hook postrouting priority 101; policy accept; }
+		chain zq_pre { type filter hook prerouting priority -99; policy accept; }
+		chain zq_out { type filter hook output priority -401; policy accept; }
+	}
+	EOF
+	[ $? -eq 0 ] || { log "nft: failed to load the table"; return 1; }
+	ip rule del fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE 2>/dev/null
+	ip rule add fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE pref 100
+	ip route replace local 0.0.0.0/0 dev lo table $RT_TABLE
+	load_proxy4
+	load_bypass_nodes
+	zq_rules
+	return 0
+}
+
+net_down() {
+	nft delete table ip titan 2>/dev/null
+	ip rule del fwmark $MARK_TPROXY/$MARK_TPROXY lookup $RT_TABLE 2>/dev/null
+	ip route flush table $RT_TABLE 2>/dev/null
+	return 0
+}
+
+load_proxy4() {
+	nft list table ip titan >/dev/null 2>&1 || return 0
+	[ -s "$ACT/proxy4.txt" ] || return 0
+	{
+		echo "flush set ip titan proxy4"
+		# 500 networks per statement keeps each nft command small.
+		awk 'BEGIN{n=0} {printf "%s%s", (n%500==0 ? (n ? " }\nadd element ip titan proxy4 { " : "add element ip titan proxy4 { ") : ", "), $0; n++} END{if(n) print " }"}' "$ACT/proxy4.txt"
+	} > "$RUN/proxy4.nft"
+	nft -f "$RUN/proxy4.nft" 2>>"$RUN/titan.log" || log "nft: proxy4 load failed"
+}
+
+# Node addresses never go into the tunnel: a phone running our own app
+# on this Wi-Fi must reach the nodes directly.
+load_bypass_nodes() {
+	[ -s "$ACT/nodes.json" ] || return 0
+	for _h in $(jsonfilter -i "$ACT/nodes.json" -e '@[*].address' 2>/dev/null | sort -u); do
+		case "$_h" in
+		*[!0-9.]*)
+			for _ip in $(nslookup "$_h" 77.88.8.8 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n +2); do
+				nft add element ip titan bypass4 "{ $_ip }" 2>/dev/null
+			done ;;
+		*)
+			nft add element ip titan bypass4 "{ $_h }" 2>/dev/null ;;
+		esac
+	done
+}
+
+# ── xray API ─────────────────────────────────────────────────────
+api_wait() {
+	_t=0
+	while [ $_t -lt 30 ]; do
+		"$XRAY" api bi --server=$API auto >/dev/null 2>&1 && return 0
+		sleep 1; _t=$((_t + 1))
+	done
+	return 1
+}
+
+bo_set() { "$XRAY" api bo --server=$API -b "$1" "$2" >/dev/null 2>&1; }
+bo_clear() { "$XRAY" api bo --server=$API -b "$1" -r >/dev/null 2>&1; }
+
+valid_node() {
+	[ -s "$ACT/nodes.json" ] && jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' 2>/dev/null | grep -qx "$1"
+}
+
+svc_state() { cat "$ETC/zap/$1.state" 2>/dev/null || echo vpn; }
+
+# Apply the runtime choices: chosen node and which services go direct.
+apply_overrides() {
+	_srv="$(cfg server)"
+	if [ -n "$_srv" ] && [ "$_srv" != auto ] && valid_node "$_srv"; then
+		bo_set auto "$_srv"
+	else
+		_srv=auto
+		bo_clear auto
+	fi
+	for _s in youtube discord; do
+		_b=yt; [ "$_s" = discord ] && _b=dc
+		if [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_state "$_s")" = direct ]; then
+			bo_set $_b direct
+		elif [ "$_srv" != auto ]; then
+			bo_set $_b "$_srv"
+		else
+			bo_clear $_b
+		fi
+	done
+}
+
+svc_mode() {
+	_m="$(cfg "$1")"
+	case "$_m" in auto|vpn|direct) echo "$_m" ;; *) echo auto ;; esac
+}
+
+# ── zapret ───────────────────────────────────────────────────────
+FAKE_DIR=$SHARE/fake
+
+expand_args() { echo "$1" | sed "s#@FAKE/#@$FAKE_DIR/#g"; }
+
+svc_args() { cat "$ETC/zap/$1.args" 2>/dev/null; }
+
+# Assemble nfqws profiles: a service gets one only when it goes direct.
+nfqws_cmdline() { # [svc candidate_args]
+	_line=""
+	for _s in youtube discord; do
+		_a=""
+		if [ -n "${1:-}" ] && [ "$1" = "$_s" ]; then
+			_a="$2"
+		elif [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_state "$_s")" = direct ]; then
+			_a="$(svc_args "$_s")"
+		fi
+		[ -n "$_a" ] || continue
+		[ -n "$_line" ] && _line="$_line --new"
+		_line="$_line --filter-tcp=443 --hostlist=$ACT/$_s.hosts $(expand_args "$_a")"
+	done
+	echo "$_line"
+}
+
+nfqws_stop() {
+	if [ -f "$RUN/nfqws.pid" ]; then
+		kill "$(cat "$RUN/nfqws.pid")" 2>/dev/null
+		rm -f "$RUN/nfqws.pid"
+	fi
+	killall -q nfqws 2>/dev/null
+	sleep 1
+}
+
+# shellcheck disable=SC2086
+nfqws_start() { # cmdline
+	nfqws_stop
+	[ -n "$1" ] || { zq_rules; return 0; }
+	$NFQWS --qnum=$QNUM --daemon --pidfile="$RUN/nfqws.pid" $1 >/dev/null 2>&1 || {
+		log "nfqws failed to start"
+		return 1
+	}
+	zq_rules
+	return 0
+}
+
+nfqws_running() { [ -f "$RUN/nfqws.pid" ] && kill -0 "$(cat "$RUN/nfqws.pid")" 2>/dev/null; }
+
+# Queue rules exist only while nfqws runs: without it there is nothing
+# to queue for, and every HTTPS connection would pay for the detour.
+zq_rules() {
+	nft list table ip titan >/dev/null 2>&1 || return 0
+	nft flush chain ip titan zq_post
+	nft flush chain ip titan zq_pre
+	nft flush chain ip titan zq_out
+	nfqws_running || return 0
+	nft -f - <<-EOF
+	add rule ip titan zq_post meta mark & 0x40000000 == 0 oifname != { "$LAN_IF", "br-guest", "lo" } tcp dport 443 ct original packets 1-9 meta mark set meta mark | 0x20000000 queue num $QNUM bypass
+	add rule ip titan zq_pre iifname != { "$LAN_IF", "br-guest", "lo" } tcp sport 443 ct reply packets 1-3 queue num $QNUM bypass
+	add rule ip titan zq_out meta mark & 0x40000000 != 0 meta mark & 0x20000000 != 0 notrack
+	EOF
+}
+
+# Real address of a host, bypassing our own FakeDNS.
+real_ip() {
+	_ip="$(curl -s -m 6 "https://dns.google/resolve?name=$1&type=A" 2>/dev/null \
+		| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1)"
+	[ -n "$_ip" ] || _ip="$(nslookup "$1" 77.88.8.8 2>/dev/null \
+		| awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n 1)"
+	echo "$_ip"
+}
+
+# Direct-path test: our own source ports skip the tunnel, so this
+# measures exactly what zapret gives on this provider. It has to pull
+# test_bytes within test_time: DPI that throttles instead of blocking
+# lets a small page through, so "it opened" is not enough.
+svc_test() { # svc
+	_url="$(pq "@.services.$1.test_url")"
+	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
+	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
+	_host="$(echo "$_url" | sed -n 's#^https://\([^/]*\).*#\1#p')"
+	[ -n "$_host" ] || return 1
+	_ip="$(cat "$RUN/ip.$_host" 2>/dev/null)"
+	if [ -z "$_ip" ] || [ "$(find "$RUN/ip.$_host" -mmin +60 2>/dev/null)" ]; then
+		_ip="$(real_ip "$_host")"
+		[ -n "$_ip" ] || return 1
+		echo "$_ip" > "$RUN/ip.$_host"
+	fi
+	_got=$(curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
+		--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' "$_url" 2>/dev/null \
+		| head -c "$_need" | wc -c)
+	[ "$_got" -ge "$_need" ]
+}
+
+svc_set_state() { # svc state [args]
+	echo "$2" > "$ETC/zap/$1.state"
+	if [ -n "${3:-}" ]; then echo "$3" > "$ETC/zap/$1.args"; fi
+}
+
+cmd_search() { # svc
+	_s="$1"
+	lock_take zapret 1200 || { echo "busy"; return 1; }
+	trap 'lock_free zapret' EXIT
+	date +%s > "$ETC/zap/$_s.searched"
+	log "zapret: searching a strategy for $_s"
+
+	# A service that fails direct must keep working meanwhile.
+	svc_set_state "$_s" vpn
+	apply_overrides
+
+	_found=""
+	_prev="$(svc_args "$_s")"
+	# The last working strategy goes first, then the policy list.
+	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.strategies[*]'; } | awk '!seen[$0]++' > "$RUN/strategies.$_s"
+	_n=0
+	while IFS= read -r _st; do
+		[ -n "$_st" ] || continue
+		_n=$((_n + 1))
+		# shellcheck disable=SC2086
+		$NFQWS --dry-run --qnum=$QNUM $(expand_args "$_st") >/dev/null 2>&1 || { log "zapret: #$_n invalid for this nfqws"; continue; }
+		nfqws_start "$(nfqws_cmdline "$_s" "$_st")" || continue
+		sleep 1
+		if svc_test "$_s" && svc_test "$_s"; then
+			_found="$_st"
+			log "zapret: $_s works with #$_n: $_st"
+			break
+		fi
+	done < "$RUN/strategies.$_s"
+
+	if [ -n "$_found" ]; then
+		svc_set_state "$_s" direct "$_found"
+	else
+		svc_set_state "$_s" vpn
+		log "zapret: nothing works for $_s, it stays in VPN"
+	fi
+	nfqws_start "$(nfqws_cmdline)"
+	apply_overrides
+	rm -f "$RUN/fails.$_s"
+	lock_free zapret; trap - EXIT
+	[ -n "$_found" ]
+}
+
+# ── health check (cron) ──────────────────────────────────────────
+dns_ok() { nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; }
+
+cmd_watch() {
+	[ "$(cfg enabled)" = 1 ] || return 0
+	[ -s "$ACT/config.json" ] || { cmd_update sub >/dev/null 2>&1; return 0; }
+	lock_take watch 300 || return 0
+	trap 'lock_free watch' EXIT
+
+	# 1. xray and DNS. Two failures in a row: fail open — plain internet
+	#    keeps working, only blocked sites stop — then try to recover.
+	if pidof xray >/dev/null && dns_ok; then
+		rm -f "$RUN/dns_fail"
+		if [ -f "$RUN/failopen" ]; then
+			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
+		fi
+	else
+		_f=$(( $(cat "$RUN/dns_fail" 2>/dev/null || echo 0) + 1 ))
+		echo $_f > "$RUN/dns_fail"
+		if [ $_f -ge 2 ] && [ ! -f "$RUN/failopen" ]; then
+			log "watch: xray/DNS down twice, failing open"
+			net_down; touch "$RUN/failopen"
+		fi
+		_last=$(cat "$RUN/restart_at" 2>/dev/null || echo 0)
+		if [ $(( $(uptime_s) - _last )) -gt 600 ]; then
+			uptime_s > "$RUN/restart_at"
+			log "watch: restarting titan"
+			/etc/init.d/titan restart >/dev/null 2>&1
+		fi
+		lock_free watch; trap - EXIT
+		return 0
+	fi
+
+	# 2. Runtime choices may be lost after a crash: re-apply cheaply.
+	apply_overrides
+
+	# 3. zapret. The direct-path test costs ~128 KB, so it runs every
+	#    second pass (4 min); a failure is re-checked on the next pass.
+	_tick=$(( $(cat "$RUN/tick" 2>/dev/null || echo 0) + 1 ))
+	echo $_tick > "$RUN/tick"
+	_need_nfqws=0
+	for _s in youtube discord; do
+		_m="$(svc_mode "$_s")"
+		[ "$_m" = vpn ] && continue
+		if [ "$(svc_state "$_s")" = direct ]; then
+			_need_nfqws=1
+			if [ $((_tick % 2)) = 1 ] && [ ! -f "$RUN/fails.$_s" ]; then
+				continue
+			fi
+			if svc_test "$_s"; then
+				rm -f "$RUN/fails.$_s"
+			else
+				_f=$(( $(cat "$RUN/fails.$_s" 2>/dev/null || echo 0) + 1 ))
+				echo $_f > "$RUN/fails.$_s"
+				if [ $_f -ge 2 ]; then
+					log "watch: $_s stopped working direct, switching to VPN"
+					svc_set_state "$_s" vpn
+					apply_overrides
+					nfqws_start "$(nfqws_cmdline)"
+					spawn_search "$_s"
+				fi
+			fi
+		else
+			# In VPN: look for a strategy again every 6 hours.
+			_at=$(cat "$ETC/zap/$_s.searched" 2>/dev/null || echo 0)
+			[ $(( $(now) - _at )) -gt 21600 ] && spawn_search "$_s"
+		fi
+	done
+	if [ $_need_nfqws = 1 ] && ! nfqws_running; then
+		log "watch: nfqws was not running, starting"
+		nfqws_start "$(nfqws_cmdline)"
+	fi
+	lock_free watch; trap - EXIT
+}
+
+spawn_search() {
+	[ -d "$RUN/lock.zapret" ] && return 0
+	( setsid /usr/bin/titan search "$1" >/dev/null 2>&1 & )
+}
+
+# ── status for the panel ─────────────────────────────────────────
+json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]/ /g'; }
+
+cmd_nodes() {
+	_vars="$(curl -s -m 3 "$METRICS" 2>/dev/null)"
+	printf '['
+	_first=1
+	[ -s "$ACT/nodes.json" ] || { echo ']'; return 0; }
+	_cnt=$(jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' | wc -l)
+	_i=0
+	while [ $_i -lt "$_cnt" ]; do
+		_tag=$(jsonfilter -i "$ACT/nodes.json" -e "@[$_i].tag")
+		_name=$(jsonfilter -i "$ACT/nodes.json" -e "@[$_i].name")
+		_alive=$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].alive" 2>/dev/null)
+		_delay=$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].delay" 2>/dev/null)
+		[ "$_first" = 1 ] || printf ','
+		_first=0
+		printf '{"tag":"%s","name":"%s","alive":%s,"delay":%s}' \
+			"$(json_str "$_tag")" "$(json_str "$_name")" \
+			"$([ "$_alive" = true ] && echo true || echo false)" "${_delay:-0}"
+		_i=$((_i + 1))
+	done
+	echo ']'
+}
+
+cmd_status() {
+	_en=false; [ "$(cfg enabled)" = 1 ] && _en=true
+	_run=false; pidof xray >/dev/null && _run=true
+	_fo=false; [ -f "$RUN/failopen" ] && _fo=true
+	_exp="$(sed -n 's/^expire=//p' "$ETC/sub.info" 2>/dev/null)"
+	_upd="$(cat "$ETC/updated.at" 2>/dev/null)"
+	_err="$(cat "$ETC/last_error" 2>/dev/null)"
+	_unpaid=false
+	if jsonfilter -i "$RUN/gen.json" -e '@.unpaid' 2>/dev/null | grep -q true \
+	   && jsonfilter -i "$RUN/gen.json" -e '@.ok' 2>/dev/null | grep -q false; then
+		_unpaid=true
+	fi
+	_n=0; [ -s "$ACT/nodes.json" ] && _n=$(jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' | wc -l)
+	printf '{"enabled":%s,"running":%s,"failopen":%s,"nodes":%s,"server":"%s","unpaid":%s,"expire":%s,"updated":%s,"error":"%s","services":{' \
+		"$_en" "$_run" "$_fo" "$_n" "$(json_str "$(cfg server)")" "$_unpaid" \
+		"${_exp:-0}" "${_upd:-0}" "$(json_str "$_err")"
+	_first=1
+	for _s in youtube discord; do
+		[ "$_first" = 1 ] || printf ','
+		_first=0
+		_searching=false; [ -d "$RUN/lock.zapret" ] && _searching=true
+		printf '"%s":{"mode":"%s","state":"%s","searching":%s}' \
+			"$_s" "$(svc_mode "$_s")" "$(svc_state "$_s")" "$_searching"
+	done
+	echo '}}'
+}
+
+# ── commands ─────────────────────────────────────────────────────
+case "${1:-}" in
+update)
+	shift; cmd_update "${1:-sub}" "${2:-}" ;;
+status)
+	cmd_status ;;
+nodes)
+	cmd_nodes ;;
+server)
+	[ -n "${2:-}" ] || { echo "usage: titan server <tag|auto>"; exit 1; }
+	if [ "$2" != auto ] && ! valid_node "$2"; then echo "unknown node"; exit 1; fi
+	uci set titan.main.server="$2"; uci commit titan
+	apply_overrides
+	log "server set to $2" ;;
+sub)
+	[ -n "${2:-}" ] || { echo "usage: titan sub <url>"; exit 1; }
+	uci set titan.main.sub_url="$2"; uci commit titan
+	cmd_update sub force ;;
+on)
+	uci set titan.main.enabled=1; uci commit titan
+	/etc/init.d/titan enable; /etc/init.d/titan restart ;;
+off)
+	uci set titan.main.enabled=0; uci commit titan
+	/etc/init.d/titan stop ;;
+svc)
+	case "${2:-}:${3:-}" in
+	youtube:auto|youtube:vpn|youtube:direct|discord:auto|discord:vpn|discord:direct) ;;
+	*) echo "usage: titan svc <youtube|discord> <auto|vpn|direct>"; exit 1 ;;
+	esac
+	uci set "titan.main.$2=$3"; uci commit titan
+	if [ "$3" = vpn ]; then
+		apply_overrides; nfqws_start "$(nfqws_cmdline)"
+	else
+		spawn_search "$2"
+	fi ;;
+search)
+	case "${2:-}" in youtube|discord) cmd_search "$2" ;; *) echo "usage: titan search <youtube|discord>"; exit 1 ;; esac ;;
+watch)
+	cmd_watch ;;
+post-start)
+	# Run once by procd right after xray: rules first, then the choices.
+	if api_wait; then
+		net_up
+		apply_overrides
+		nfqws_start "$(nfqws_cmdline)"
+		rm -f "$RUN/failopen" "$RUN/dns_fail"
+	else
+		log "post-start: xray API did not come up"
+	fi ;;
+net-up)
+	net_up ;;
+net-down)
+	net_down ;;
+*)
+	sed -n '5,20p' "$0" | sed 's/^#  //'
+	exit 1 ;;
+esac

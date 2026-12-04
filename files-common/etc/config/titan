@@ -1,0 +1,19 @@
+
+config titan 'main'
+	# 1 = route listed traffic through the tunnel, 0 = everything direct
+	option enabled '1'
+	# Subscription URL. The build injects the shared fleet URL here;
+	# per-router URLs are set later with `titan sub <url>`.
+	option sub_url '__TITAN_SUB_URL__'
+	# Optional override for the routing policy URL. Empty = take it from
+	# the "titan-policy-url" subscription header, then the built-in mirrors.
+	option policy_url ''
+	# Only nodes whose name contains this substring are used. Empty = all.
+	option keep_filter ''
+	# A node with this name means the subscription is not paid.
+	option unpaid_marker 'Router_Telegram'
+	# 'auto' or a node tag from `titan nodes`
+	option server 'auto'
+	# YouTube and Discord: auto | vpn | direct
+	option youtube 'auto'
+	option discord 'auto'

@@ -15,17 +15,20 @@ mem_used=$((mem_total-mem_free-mem_buf-mem_cache)); ram_pct=$((mem_used*100/mem_
 uptime_sec=$(awk '{print int($1)}' /proc/uptime)
 load=$(awk '{print $1}' /proc/loadavg)
 wan_ip=$(ip route get 1.1.1.1 2>/dev/null | awk '/src/{print $7}'); [ -z "$wan_ip" ] && wan_ip="unknown"
-# PassWall 26.8.26 переименовал tcp_node в node — старое имя оставлено
-# запасным для более ранних сборок.
-node=$(uci -q get passwall.@global[0].node 2>/dev/null)
-[ -n "$node" ] || node=$(uci -q get passwall.@global[0].tcp_node 2>/dev/null)
-vpn_ip=$([ -n "$node" ] && uci -q get passwall.${node}.address 2>/dev/null || echo "")
+# Active node: the chosen one, or the balancer's current pick.
+node=$(uci -q get titan.main.server 2>/dev/null)
+if [ -z "$node" ] || [ "$node" = auto ]; then
+  node=$(/usr/bin/xray api bi --server=127.0.0.1:10085 auto 2>/dev/null | awk '/Selects/{f=1;next} f&&NF{print $2;exit}')
+fi
+vpn_ip=""
+[ -n "$node" ] && [ -s /etc/titan/active/nodes.json ] && \
+  vpn_ip=$(jsonfilter -i /etc/titan/active/nodes.json -e "@[@.tag='$node'].address" 2>/dev/null)
 wan_dev=$(uci -q get network.wan.device 2>/dev/null)
 [ -n "$wan_dev" ] || wan_dev=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
 [ -n "$wan_dev" ] || wan_dev=eth0
 rx_bytes=$(cat "/sys/class/net/$wan_dev/statistics/rx_bytes" 2>/dev/null || echo 0)
 tx_bytes=$(cat "/sys/class/net/$wan_dev/statistics/tx_bytes" 2>/dev/null || echo 0)
-vpn_running=false; [ "$(uci get passwall.@global[0].enabled 2>/dev/null)" = "1" ] && vpn_running=true
+vpn_running=false; [ "$(uci -q get titan.main.enabled)" = "1" ] && pidof xray >/dev/null && vpn_running=true
 bypass_on=false; pgrep -f nfqws >/dev/null 2>&1 && bypass_on=true
 wifi_clients=0; for iface in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do n=$(iw dev "$iface" station dump 2>/dev/null | grep -c Station); wifi_clients=$((wifi_clients+n)); done
 dhcp_clients=0; [ -f /tmp/dhcp.leases ] && dhcp_clients=$(wc -l < /tmp/dhcp.leases)

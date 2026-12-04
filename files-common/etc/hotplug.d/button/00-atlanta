@@ -1,7 +1,7 @@
 #!/bin/sh
 # Titan Router — кнопка Reset
 #   < 3 сек   → перезагрузка
-#   >= 3 сек  → заводской сброс: панель, PassWall на балансер,
+#   >= 3 сек  → заводской сброс: панель, туннель на «Авто»,
 #               сеть и Wi-Fi из образа, гостевая сеть снесена
 [ "$BUTTON" = "reset" ] || exit 0
 [ "$ACTION" = "released" ] || exit 0
@@ -13,7 +13,7 @@ if [ "${SEEN:-0}" -lt 3 ]; then
   exit 0
 fi
 
-logger -t titan "СБРОС до заводских: панель, PassWall, сеть, Wi-Fi"
+logger -t titan "СБРОС до заводских: панель, туннель, сеть, Wi-Fi"
 
 # ── Панель: логин, пароль и мастер настройки заново ──────────────
 # /rom — squashfs из образа, там лежит исходный конфиг. Если его вдруг
@@ -33,17 +33,12 @@ rm -f /tmp/atl_panel_sid /tmp/atl_panel_update.lock 2>/dev/null
 # WAN-устройства: eth1 у ZBT, eth0 у TR3000, wan у WR3000S и WR3000E.
 [ -f /rom/etc/config/network ] && cp /rom/etc/config/network /etc/config/network
 
-# ── PassWall: вернуть узел на балансер ───────────────────────────
-NODE=$(uci -q show passwall 2>/dev/null \
-  | sed -n "s/^passwall\.\([^.]*\)\.remarks='TitanSwitch'\$/\1/p" | head -1)
-[ -n "$NODE" ] || NODE='fNDZDacw'
-# PassWall 26.8.26 читает node; tcp_node и udp_node пишем для более
-# ранних сборок, его же миграция уберёт лишнее на следующей загрузке.
-uci -q set passwall.@global[0].node="$NODE"
-uci -q set passwall.@global[0].tcp_node="$NODE"
-uci -q set passwall.@global[0].udp_node="$NODE"
-uci -q set passwall.@global[0].enabled='1'
-uci -q commit passwall
+# ── Tunnel: on, server "auto", YouTube and Discord on auto ──
+uci -q set titan.main.enabled='1'
+uci -q set titan.main.server='auto'
+uci -q set titan.main.youtube='auto'
+uci -q set titan.main.discord='auto'
+uci -q commit titan
 
 # ── Гостевая сеть и родительский контроль ────────────────────────
 uci -q delete wireless.guest_radio0

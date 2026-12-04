@@ -1,0 +1,110 @@
+{
+	"version": 1,
+	"comment": "Built-in routing policy. The server copy (titan-policy-url header or policy_url) replaces it when it downloads and validates.",
+
+	"domain_lists": [
+		{
+			"name": "ru-blocked",
+			"min_lines": 20000,
+			"urls": [
+				"https://cdn.jsdelivr.net/gh/runetfreedom/russia-blocked-geosite@release/ru-blocked.txt",
+				"https://fastly.jsdelivr.net/gh/runetfreedom/russia-blocked-geosite@release/ru-blocked.txt",
+				"https://raw.githubusercontent.com/runetfreedom/russia-blocked-geosite/release/ru-blocked.txt"
+			]
+		},
+		{
+			"name": "titan",
+			"min_lines": 100,
+			"urls": [
+				"https://storage.yandexcloud.net/234588/lists/proxy-domains.lst",
+				"https://titanvps.pro/lists/proxy-domains.lst",
+				"https://vbotrouters.titanvps.click/lists/proxy-domains.lst"
+			]
+		}
+	],
+
+	"ip_lists": [
+		{
+			"name": "titan-ip",
+			"min_lines": 1000,
+			"urls": [
+				"https://storage.yandexcloud.net/234588/lists/proxy-ip.lst",
+				"https://titanvps.pro/lists/proxy-ip.lst",
+				"https://vbotrouters.titanvps.click/lists/proxy-ip.lst"
+			]
+		}
+	],
+
+	"proxy_domains": [
+		"domain:openai.com", "domain:chatgpt.com", "domain:oaistatic.com", "domain:oaiusercontent.com",
+		"domain:sora.com", "domain:anthropic.com", "domain:claude.ai", "domain:claude.com",
+		"domain:claudeusercontent.com", "domain:gemini.google.com", "domain:aistudio.google.com",
+		"domain:generativelanguage.googleapis.com", "domain:notebooklm.google.com",
+		"domain:alkalimakersuite-pa.clients6.google.com", "domain:copilot.microsoft.com",
+		"domain:grok.com", "domain:x.ai", "domain:perplexity.ai", "domain:pplx.ai",
+		"domain:spotify.com", "domain:scdn.co", "domain:spotifycdn.com",
+		"domain:netflix.com", "domain:nflxvideo.net", "domain:nflximg.net", "domain:nflxext.com",
+		"domain:notion.so", "domain:notion.com", "domain:canva.com", "domain:intel.com", "domain:dell.com"
+	],
+
+	"direct_domains": [
+		"full:apple.com", "full:archlinux.org", "full:huawei.com", "full:lenovo.com",
+		"full:ppy.sh", "full:showip.net", "full:whoer.net", "full:windowsupdate.com",
+		"domain:pandora361.online", "domain:titanvps.click", "domain:titanvps.pro",
+		"domain:storage.yandexcloud.net", "domain:jsdelivr.net", "domain:mgsm163.ru"
+	],
+
+	"block_quic": true,
+
+	"services": {
+		"youtube": {
+			"list_urls": [
+				"https://cdn.jsdelivr.net/gh/runetfreedom/russia-blocked-geosite@release/youtube.txt",
+				"https://raw.githubusercontent.com/runetfreedom/russia-blocked-geosite/release/youtube.txt"
+			],
+			"domains": [
+				"domain:youtube.com", "domain:googlevideo.com", "domain:ytimg.com", "domain:ggpht.com",
+				"domain:youtu.be", "domain:youtube-nocookie.com", "domain:youtubei.googleapis.com",
+				"domain:yt.be", "full:yt3.googleusercontent.com", "full:jnn-pa.googleapis.com"
+			],
+			"test_url": "https://www.youtube.com/",
+			"test_bytes": 131072,
+			"test_time": 5
+		},
+		"discord": {
+			"list_urls": [
+				"https://cdn.jsdelivr.net/gh/runetfreedom/russia-blocked-geosite@release/discord.txt",
+				"https://raw.githubusercontent.com/runetfreedom/russia-blocked-geosite/release/discord.txt"
+			],
+			"domains": [
+				"domain:discord.com", "domain:discord.gg", "domain:discordapp.com", "domain:discordapp.net",
+				"domain:discord.media", "domain:discordcdn.com", "domain:discord.dev", "domain:discord.new",
+				"domain:discordstatus.com", "domain:dis.gd", "domain:discord.co", "domain:discord.gift"
+			],
+			"test_url": "https://discord.com/",
+			"test_bytes": 131072,
+			"test_time": 5
+		}
+	},
+
+	"strategies": [
+		"--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-repeats=11 --dpi-desync-fooling=md5sig --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com",
+		"--dpi-desync=fake,multisplit --dpi-desync-split-pos=1,midsld --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com",
+		"--dpi-desync=multisplit --dpi-desync-split-seqovl=681 --dpi-desync-split-pos=1 --dpi-desync-split-seqovl-pattern=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=fake,fakedsplit --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=badseq --dpi-desync-repeats=8 --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=fake,multidisorder --dpi-desync-split-pos=midsld --dpi-desync-repeats=6 --dpi-desync-fooling=badseq,md5sig",
+		"--dpi-desync=fakeddisorder --dpi-desync-split-pos=midsld --dpi-desync-fooling=md5sig",
+		"--dpi-desync=multidisorder --dpi-desync-split-pos=1,midsld",
+		"--dpi-desync=fake --dpi-desync-fooling=badseq --dpi-desync-repeats=6 --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=fake --dpi-desync-ttl=4 --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=fake,multisplit --dpi-desync-ttl=5 --dpi-desync-split-pos=1 --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=hostfakesplit --dpi-desync-hostfakesplit-mod=host=www.google.com,altorder=1 --dpi-desync-fooling=badseq --dpi-desync-repeats=4",
+		"--dpi-desync=multisplit --dpi-desync-split-pos=2,sniext+1 --dpi-desync-split-seqovl=679 --dpi-desync-split-seqovl-pattern=@FAKE/tls_clienthello_www_google_com.bin",
+		"--dpi-desync=fake,fakedsplit --dpi-desync-autottl=2 --dpi-desync-split-pos=1 --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com",
+		"--dpi-desync=syndata,multidisorder --dpi-desync-split-pos=4",
+		"--dpi-desync=fake --dpi-desync-fooling=datanoack --dpi-desync-fake-tls-mod=rnd,rndsni,dupsid",
+		"--dpi-desync=multisplit --dpi-desync-split-pos=1,sniext+1,midsld",
+		"--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-fooling=ts --dpi-desync-fake-tls=@FAKE/tls_clienthello_vk_com.bin",
+		"--dpi-desync=fakedsplit --dpi-desync-split-pos=1 --dpi-desync-fooling=badseq --dpi-desync-repeats=8"
+	]
+}
