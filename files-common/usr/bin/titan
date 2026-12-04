@@ -312,7 +312,7 @@ net_up() {
 			meta mark & $MARK_XRAY == $MARK_XRAY return
 			ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 redirect to :$DNS_PORT
 		}
-		chain pre {
+		chain tp_pre {
 			type filter hook prerouting priority mangle; policy accept;
 			iifname != { "$LAN_IF", "lo" } return
 			meta mark & $MARK_XRAY == $MARK_XRAY return
@@ -320,7 +320,7 @@ net_up() {
 			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 		}
-		chain out {
+		chain tp_out {
 			type route hook output priority mangle; policy accept;
 			meta mark & $MARK_XRAY == $MARK_XRAY return
 			meta mark & 0x40000000 == 0x40000000 return
@@ -329,7 +329,7 @@ net_up() {
 			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY
 			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY
 		}
-		chain fwd {
+		chain dot_block {
 			type filter hook forward priority filter - 1; policy accept;
 			iifname "$LAN_IF" tcp dport 853 reject with tcp reset
 		}
