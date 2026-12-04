@@ -1,14 +1,16 @@
-# Системный dnsmasq: следим только за каталогом /etc/dnsmasq.d, без него
-# он уходит в crash loop. За процессами PassWall следит его monitor.sh.
+# System dnsmasq: only its /etc/dnsmasq.d directory is watched here,
+# without it dnsmasq crash-loops.
 1-59/5 * * * * /usr/bin/dns_watchdog.sh
-# FRP watchdog каждые 5 минут — удалённый доступ наш, аналога у PassWall нет
+# FRP: remote access is ours, nothing else watches it.
 3-59/5 * * * * /usr/bin/frpc_watchdog.sh
-# Сторож таблицы nftables: PassWall не создаёт хук-цепочки, если таблица
-# уже существует. Штатной защиты от этого нет.
-* * * * * /usr/bin/titan_pw_check.sh
-# Ловушка всплесков нагрузки: пишет только когда load выше порога
+# Tunnel health, zapret checks and failover (70_titan rewrites the
+# titan lines with minutes spread by MAC).
+*/2 * * * * /usr/bin/titan watch
+17 */3 * * * /usr/bin/titan update sub
+47 4 * * * /usr/bin/titan update full
+# Load spike trap: writes only while load is above the threshold
 * * * * * /usr/bin/titan_loadwatch.sh
-# Перезагрузка раз в неделю в воскресенье 4:00
+# Weekly reboot, Sunday 4:00
 0 4 * * 0 reboot
-# Обновление прошивки: скрипт сам берёт случайную задержку внутри часа
+# Firmware update: the script picks a random delay within the hour
 30 4 * * * /usr/bin/titan_ota.sh

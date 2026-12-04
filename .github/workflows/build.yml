@@ -2,7 +2,7 @@ name: Build Titan Router Firmware
 
 on:
   push:
-    branches: [main]
+    branches: [main, titan2]
     paths:
       - 'files-common/**'
       - 'files-zbt/**'
@@ -123,107 +123,26 @@ jobs:
           echo "Xray downloaded OK"
 
 
-      - name: Extract offline packages into files/
+      - name: Download zapret (nfqws and fake payloads)
         run: |
-          PKGDIR="files/usr/lib/offline_pkgs"
+          ZAPRET_VERSION="v72.13"
+          curl -fsSL "https://github.com/bol-van/zapret/releases/download/${ZAPRET_VERSION}/zapret-${ZAPRET_VERSION}.tar.gz" \
+            -o /tmp/zapret.tgz
+          tar xzf /tmp/zapret.tgz -C /tmp
+          mkdir -p files/usr/bin files/usr/share/titan/fake
+          cp "/tmp/zapret-${ZAPRET_VERSION}/binaries/linux-arm64/nfqws" files/usr/bin/nfqws
+          chmod +x files/usr/bin/nfqws
+          cp /tmp/zapret-${ZAPRET_VERSION}/files/fake/*.bin files/usr/share/titan/fake/
+          ls -lh files/usr/bin/nfqws
+          echo "fake payloads: $(ls files/usr/share/titan/fake | wc -l)"
 
-          for tgz in "$PKGDIR"/*.tar.gz; do
-            [ -f "$tgz" ] || continue
-            echo "Extracting $(basename $tgz)..."
-            tar xzf "$tgz" -C files/ && echo "  OK" || echo "  FAIL"
-          done
-
-          for apk_file in "$PKGDIR"/*.apk; do
-            [ -f "$apk_file" ] || continue
-            echo "Extracting APK: $(basename $apk_file)..."
-            python3 << PYEOF
-          import gzip, io, tarfile
-
-          apk_path = "$apk_file"
-          dest = "files"
-
-          with open(apk_path, 'rb') as f:
-              data = f.read()
-
-          buf = io.BytesIO(data)
-          pos = 0
-          try:
-              with gzip.GzipFile(fileobj=buf) as gz:
-                  gz.read()
-              pos = buf.tell()
-          except Exception as e:
-              print(f"  first stream: {e}")
-              pos = 0
-
-          stream_data = data[pos:] if pos > 0 and pos < len(data) else data
-
-          try:
-              stream = io.BytesIO(stream_data)
-              with tarfile.open(fileobj=stream, mode='r:gz') as tf:
-                  members = [m for m in tf.getmembers()
-                             if m.name and not m.name.startswith('.')]
-                  tf.extractall(dest, members=members)
-              print(f"  OK: {len(members)} файлов")
-          except Exception as e:
-              try:
-                  with tarfile.open(apk_path, mode='r:gz') as tf:
-                      members = [m for m in tf.getmembers()
-                                 if m.name and not m.name.startswith('.')]
-                      tf.extractall(dest, members=members)
-                  print(f"  OK fallback: {len(members)} файлов")
-              except Exception as e2:
-                  print(f"  FAIL: {e2}")
-          PYEOF
-          done
-
-          rm -rf "$PKGDIR"
-
-          echo "=== Результат ==="
-          echo -n "chinadns-ng: "; ls files/usr/bin/chinadns-ng 2>/dev/null && echo "OK" || echo "НЕТ"
-          echo -n "passwall:    "; ls files/etc/init.d/passwall 2>/dev/null && echo "OK" || echo "НЕТ"
-          echo -n "xray:        "; ls files/usr/bin/xray 2>/dev/null && echo "OK" || echo "НЕТ"
-
-      - name: Restore our routing lists over the package ones
+      - name: Check titan scripts
         run: |
-          # Архив PassWall распаковывается в тот же files/, куда наши
-          # файлы уже скопированы шагом «Merge files», и молча затирает
-          # одноимённые. Списки маршрутизации в их числе: пакет кладёт
-          # китайские, 112086 доменов и 4324 сети.
-          #
-          # Вскрылось на 188-й сборке. Свои списки положили в образ
-          # именно затем, чтобы роутер приходил с рабочей маршрутизацией
-          # сразу, — а после прошивки в chnlist оказались всё те же
-          # китайские домены. Шаг распаковки идёт позже копирования и
-          # отменял всю затею.
-          #
-          # Возвращаем свои поверх — и только их. Повторить копирование
-          # целиком нельзя: тем же самым архив перекрывает api.lua, а
-          # его следующий шаг патчит уже в версии из пакета, и наша
-          # копия в репозитории с тех пор устарела.
-          for f in files-common/usr/share/passwall/rules/*; do
-            [ -f "$f" ] || continue
-            cp "$f" "files/usr/share/passwall/rules/$(basename "$f")"
-            echo "  $(basename "$f"): $(wc -l < "$f") строк"
+          for f in files/usr/bin/titan files/usr/bin/access_ctl.sh files/etc/init.d/titan \
+                   files/etc/uci-defaults/70_titan files/www/cgi-bin/panel; do
+            sh -n "$f" && echo "syntax ok: $f"
           done
-
-      - name: Patch api.lua
-        run: |
-          python3 << 'EOF'
-          path = "files/usr/lib/lua/luci/passwall/api.lua"
-          try:
-              with open(path, "r") as f:
-                  content = f.read()
-              old = 'return (version or ""):gsub("\\n", ""):match("^([^-]+)")'
-              new = 'return (version or ""):gsub("\\n", ""):match("^([^-]+)") or "0"'
-              if old in content:
-                  with open(path, "w") as f:
-                      f.write(content.replace(old, new))
-                  print("api.lua patched OK")
-              else:
-                  print("Already patched or not found")
-          except Exception as e:
-              print(f"Error: {e}")
-          EOF
+          python3 -c "import json; json.load(open('files/usr/share/titan/policy.json')); print('policy.json ok')"
 
       - name: Fix CRLF and set permissions
         run: |
@@ -242,11 +161,28 @@ jobs:
       - name: Inject secrets
         env:
           PASSWALL_SUB_URL: ${{ secrets.PASSWALL_SUB_URL }}
+          ROOT_SALT: ${{ secrets.ROOT_SALT }}
+          FRP_TOKEN: ${{ secrets.FRP_TOKEN }}
+          FRP_SK: ${{ secrets.FRP_SK }}
         run: |
-          if [ -n "$PASSWALL_SUB_URL" ] && [ -f files/etc/config/passwall ]; then
-            sed -i "s|__PASSWALL_SUB_URL__|${PASSWALL_SUB_URL}|g" \
-              files/etc/config/passwall
-            echo "passwall URL injected"
+          # Fallback subscription for a router that has none of its own.
+          if [ -n "$PASSWALL_SUB_URL" ]; then
+            sed -i "s|__TITAN_SUB_URL__|${PASSWALL_SUB_URL}|g" files/etc/config/titan
+            echo "subscription URL injected"
+          fi
+          # Root password salt. Without the secret the old public salt
+          # stays, so support tooling keeps working until it is switched.
+          sed -i "s|__ROOT_SALT__|${ROOT_SALT:-tests}|g" files/usr/bin/titan_boot.sh
+          [ -n "$ROOT_SALT" ] && echo "root salt from secret" || echo "WARNING: ROOT_SALT not set, public salt in use"
+          # FRP credentials: replaced only when the secrets exist, after
+          # the frp server has been switched to them.
+          if [ -n "$FRP_TOKEN" ]; then
+            sed -i "s|^TOKEN=\".*\"|TOKEN=\"${FRP_TOKEN}\"|" files/usr/bin/titan_frpc_conf.sh
+            echo "frp token from secret"
+          fi
+          if [ -n "$FRP_SK" ]; then
+            sed -i "s|^SK=\".*\"|SK=\"${FRP_SK}\"|" files/usr/bin/titan_frpc_conf.sh
+            echo "frp sk from secret"
           fi
 
       - name: Build firmware
@@ -260,6 +196,7 @@ jobs:
           -dnsmasq dnsmasq-full \
           curl gzip unzip ip-full openssl-util \
           coreutils-base64 coreutils-nohup coreutils-sleep coreutils-sort coreutils-od \
+          ucode ucode-mod-fs ucode-mod-uci \
           zram-swap kmod-zram kmod-lib-lzo kmod-crypto-acompress \
           kmod-nft-queue kmod-nfnetlink-queue kmod-nf-conntrack-netlink \
           kmod-nf-socket kmod-nft-socket kmod-nf-tproxy kmod-nft-tproxy \

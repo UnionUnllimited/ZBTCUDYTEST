@@ -35,7 +35,7 @@ fi
 # ── Пароль root по MAC ───────────────────────────────────────────
 # Сбой openssl не должен мешать настройке FRP: иначе роутер молча
 # останется без удалённого доступа, и заметить это будет нечем.
-PASS=$(printf '%stests' "$MAC" | sha256sum | cut -c1-16)
+PASS=$(printf '%s__ROOT_SALT__' "$MAC" | sha256sum | cut -c1-16)
 HASH=$(openssl passwd -6 "$PASS" 2>/dev/null)
 if [ -n "$HASH" ]; then
     sed -i "s|^root:[^:]*:|root:${HASH}:|" /etc/shadow

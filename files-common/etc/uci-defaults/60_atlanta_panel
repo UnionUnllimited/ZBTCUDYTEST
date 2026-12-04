@@ -103,271 +103,13 @@ fi
 # тот следом возвращал в proxy. Побеждал второй, потому что идёт позже,
 # так что на поведение это не влияло — но читающего сбивало напрочь.
 
-# ── Выбранный узел ───────────────────────────────────────────────
-# PassWall 26.8.26 переименовал tcp_node в node и удалил udp_node —
-# migrate_option в его собственном uci-defaults. Отрабатывает это на
-# первой загрузке после прошивки, так что роутер оказывается с пустым
-# tcp_node, а всё наше, что читало старое имя, видит пустоту.
-#
-# Здесь чиним обе беды разом: переносим значение, если миграция ещё не
-# прошла, и подставляем балансировщик, если узел пуст или указывает на
-# исчезнувшую секцию (так бывает после обновления подписки).
-PW_NODE="$(uci -q get passwall.@global[0].node 2>/dev/null || true)"
-[ -n "${PW_NODE:-}" ] || PW_NODE="$(uci -q get passwall.@global[0].tcp_node 2>/dev/null || true)"
-PW_NODE_OK=0
-if [ -n "${PW_NODE:-}" ] && uci -q get passwall."$PW_NODE" >/dev/null 2>&1; then
-  PW_NODE_OK=1
-fi
-if [ "$PW_NODE_OK" = 0 ]; then
-  # Балансировщик ищем по протоколу — имя приходит из подписки и меняется.
-  PW_NODE="$(uci -q show passwall 2>/dev/null \
-    | sed -n "s/^passwall\.\([^.]*\)\.protocol='_balancing'\$/\1/p" | head -1)"
-  [ -n "${PW_NODE:-}" ] || PW_NODE="$(uci -q show passwall 2>/dev/null \
-    | sed -n "s/^passwall\.\([^.]*\)\.remarks='TitanSwitch'\$/\1/p" | head -1)"
-fi
-if [ -n "${PW_NODE:-}" ] \
-   && [ "$(uci -q get passwall.@global[0].node 2>/dev/null || true)" != "$PW_NODE" ]; then
-  uci -q set passwall.@global[0].node="$PW_NODE" || true
-  uci -q commit passwall || true
-  ok "PassWall: активный узел — $PW_NODE"
-fi
-
-# ── Три списка, все со своего зеркала ────────────────────────────
-# Раскладка такая:
-#   chnlist  = direct-domains.lst — российские домены мимо туннеля
-#   chnroute = direct-ip.lst      — российские подсети мимо туннеля
-#   gfwlist  = proxy-domains.lst  — наше, чему туннель нужен вопреки
-#
-# gfwlist переиспользован не по названию: это единственный список
-# PassWall, который тянется по URL и всегда уходит в туннель, у него
-# нет переключателя direct/proxy. Правила применяются раньше chnlist,
-# поэтому домен на .ru из этого файла перебьёт общий direct.
-#
-# Адрес на raw.githubusercontent убран: GitHub замедлен, и когда он
-# отвечает по минуте, обновление списка целиком уходит в таймаут.
-#
-# Заодно выключаем Direct List: это отдельный от chnlist набор
-# (/usr/share/passwall/rules/direct_host), в нём лежит один router.test,
-# пользы никакой, а его правила идут ещё раньше gfwlist.
-#
-# /etc/config/passwall переживает sysupgrade, поэтому из образа правка
-# до работающих роутеров не доедет — приводим к нужному виду здесь.
-# Установщик идёт под set -e, а uci на отсутствующей секции возвращает
-# ошибку — отсюда || true на каждой записи.
-#
-# Схема маршрутизации перевёрнута относительно того, как эти списки
-# называются в PassWall. Весь трафик идёт НАПРЯМУЮ, а в туннель уходит
-# только то, что перечислено. Для этого chn_list переключён в режим
-# proxy, и chnlist с chnroute содержат не «китайские» адреса, а наши
-# прокси-списки. gfwlist при этом не используется вовсе.
-# Адрес ровно один, и это не упрощение, а требование PassWall.
-#
-# Опция списочная, и просится перечислить все зеркала. Проверено на
-# стенде 12.09.2026 — так делать нельзя: PassWall скачивает все адреса,
-# но при отказе любого выбрасывает результат целиком, вместе с тем, что
-# успешно скачалось с живых (rule_update.lua, sret=1). Урезали chnlist
-# до 50 строк, дали рабочее зеркало и мёртвый адрес — список остался
-# на пятидесяти строках. Каждое лишнее зеркало не страхует, а повышает
-# шанс, что обновление не пройдёт вовсе.
-#
-# Запасные зеркала живут в /usr/bin/titan_lists_mirror.sh: он
-# перебирает их сам и прописывает сюда одно, которое отвечает.
-LISTS_BASE="https://storage.yandexcloud.net/234588/lists"
-LISTS_FIXED=0
-URLS_FIXED=0
-for _pair in   "chnlist_url=$LISTS_BASE/proxy-domains.lst"   "chnroute_url=$LISTS_BASE/proxy-ip.lst"   "gfwlist_url=$LISTS_BASE/proxy-domains.lst"
-do
-  _opt="${_pair%%=*}"
-  _want="${_pair#*=}"
-  _cur="$(uci -q get passwall.@global_rules[0].$_opt 2>/dev/null || true)"
-  if [ "$_cur" != "$_want" ]; then
-    uci -q delete passwall.@global_rules[0].$_opt 2>/dev/null || true
-    uci -q add_list passwall.@global_rules[0].$_opt="$_want" || true
-    LISTS_FIXED=1
-    URLS_FIXED=1
-  fi
-done
-  _cur="$(uci -q get passwall.@global_rules[0].$_opt 2>/dev/null || true)"
-  if [ "$_cur" != "$_want" ]; then
-    uci -q delete passwall.@global_rules[0].$_opt 2>/dev/null || true
-    for _m in $LISTS_MIRRORS; do
-      uci -q add_list passwall.@global_rules[0].$_opt="$_m/$_file" || true
-    done
-    LISTS_FIXED=1
-    URLS_FIXED=1
-  fi
-done
-
-# Флаги под ту же схему: решает chnlist в режиме proxy, gfwlist и
-# Direct List выключены — иначе их правила сработали бы раньше и
-# перекрыли бы наш список.
-#
-# chnlist_update раньше стоял в 0, и список доменов не обновлялся
-# вообще: на стенде он застыл на дате прошивки, а новые домены до
-# роутеров не доезжали никогда. Адреса сетей при этом обновлялись,
-# из-за чего расхождение было незаметным.
-for _pair in \
-  "global:chn_list:proxy" \
-  "global_rules:chnlist_update:1" \
-  "global_rules:chnroute_update:1" \
-  "global_rules:gfwlist_update:1" \
-  "global:use_gfw_list:0" \
-  "global:use_direct_list:0"
-do
-  _sec="@$(echo "$_pair" | cut -d: -f1)[0]"
-  _opt="$(echo "$_pair" | cut -d: -f2)"
-  _want="$(echo "$_pair" | cut -d: -f3)"
-  if [ "$(uci -q get passwall.$_sec.$_opt 2>/dev/null || true)" != "$_want" ]; then
-    uci -q set passwall.$_sec.$_opt="$_want" || true
-    LISTS_FIXED=1
-  fi
-done
-
-# Расписание обновления подписки — те же переименованные имена.
-# Секции подписки PassWall переименовывает в sub_XXXXX своим uci-defaults,
-# поэтому идём по типу, а не по имени — тем же приёмом, что и он сам.
-# Обновление при загрузке (boot_update) он делает правильно, уже после
-# построения правил, поэтому его только включаем.
-for _sub in $(uci -q show passwall 2>/dev/null | grep "=subscribe_list" | cut -d. -f2 | cut -d= -f1); do
-  if [ "$(uci -q get passwall.$_sub.update_week_mode 2>/dev/null)" != "8" ] \
-     || [ "$(uci -q get passwall.$_sub.update_interval_mode 2>/dev/null)" != "12" ] \
-     || [ "$(uci -q get passwall.$_sub.boot_update 2>/dev/null)" != "1" ]; then
-    uci -q set passwall.$_sub.update_week_mode='8' || true
-    uci -q set passwall.$_sub.update_interval_mode='12' || true
-    uci -q set passwall.$_sub.boot_update='1' || true
-    uci -q delete passwall.$_sub.auto_update 2>/dev/null || true
-    uci -q delete passwall.$_sub.week_update 2>/dev/null || true
-    uci -q delete passwall.$_sub.interval_update 2>/dev/null || true
-    LISTS_FIXED=1
-    ok "PassWall: расписание подписки $_sub исправлено"
-  fi
-done
-
-# Автообновление списков: Loop Mode раз в 12 часов средствами самого
-# PassWall. В конфиге лежали auto_update, week_update и interval_update —
-# имена из старых версий, эта читает update_week_mode и
-# update_interval_mode, поэтому режим показывался как Disable и
-# расписание не работало вовсе.
-if [ "$(uci -q get passwall.@global_rules[0].update_week_mode 2>/dev/null)" != "8" ] \
-   || [ "$(uci -q get passwall.@global_rules[0].update_interval_mode 2>/dev/null)" != "12" ]; then
-  uci -q set passwall.@global_rules[0].update_week_mode='8' || true
-  uci -q set passwall.@global_rules[0].update_interval_mode='12' || true
-  uci -q delete passwall.@global_rules[0].auto_update 2>/dev/null || true
-  uci -q delete passwall.@global_rules[0].week_update 2>/dev/null || true
-  uci -q delete passwall.@global_rules[0].interval_update 2>/dev/null || true
-  LISTS_FIXED=1
-fi
-if [ "$LISTS_FIXED" = 1 ]; then
-  uci -q commit passwall || true
-  ok "PassWall: три списка со своего зеркала, обновление раз в 12 часов"
-fi
-
-# Сменился адрес — значит лежащий рядом скачанный файл набран из другого
-# источника, и содержимое теперь просто неверное. На стенде так и вышло:
-# планировщик был мёртв из-за старых имён опций, обновление ни разу не
-# отработало, и в chnlist остались дефолтные китайские домены — 112 тысяч
-# штук вместо тысячи наших. Мало того что маршрутизация получалась
-# обратной, так каждый перезапуск PassWall ещё и перемалывал этот том.
-#
-# Скачанные файлы при этом НЕ удаляем, хотя раньше удаляли.
-#
-# Удаление имело смысл, пока списки обновлялись на подъёме WAN — тогда
-# новые приезжали через пару минут. Этот механизм убран (он ломал старт
-# PassWall), и теперь замена придёт только со следующим тиком Loop Mode,
-# то есть до 12 часов спустя. Всё это время chinadns-ng работал бы с
-# chnlist-file и gfwlist-file, указывающими на несуществующие файлы, —
-# а как он это переносит, не проверено.
-#
-# Старый набор безвреден: на роутерах с прежними адресами там китайские
-# домены, российский трафик они не выделяют, значит он и так идёт в
-# туннель. Ровно то же самое, что при отсутствии файлов, но без опытов
-# над chinadns-ng у клиента.
-#
-# Понадобится немедленная замена — панель, кнопка «Обновить подписку»:
-# она дёргает rule_update.lua и скачивает списки сразу.
-if [ "$URLS_FIXED" = 1 ]; then
-  info "Адреса списков обновлены, набор заменится по расписанию"
-fi
-
-# Убираем следы собственных механизмов, замещённых штатными.
-#
-# titan_lists_update.sh с хотплагом на ifup обновлял списки при подъёме
-# WAN. Именно он ломал загрузку: rule_update.lua в конце делает
-# uci_save(true, true), это перезапуск PassWall, и приходился он ровно
-# на его старт. Расписание раз в 12 часов PassWall держит сам.
-#
-# vpn_watchdog.sh перезапускал весь PassWall, не увидев процесса xray
-# или не получив ответа через socks. Первое делает monitor.sh самого
-# PassWall, и делает точечно; второе — балансировщик с probeInterval 2m.
-#
-# Сами файлы приходят из образа и исчезают вместе с ним, но /etc
-# переживает sysupgrade — оттуда чистим руками.
-rm -f /etc/hotplug.d/iface/20_titan_lists 2>/dev/null || true
+# ── PassWall is gone (Titan 2) ───────────────────────────────────
+# The tunnel is titan now, set up by 70_titan. What is left here are
+# PassWall-era leftovers that live in /etc and survive sysupgrade.
+rm -f /etc/hotplug.d/iface/20_titan_lists /etc/hotplug.d/iface/30-guest-bypass 2>/dev/null || true
 rm -f /usr/bin/titan_lists_update.sh /usr/bin/vpn_watchdog.sh 2>/dev/null || true
 pkill -f /usr/bin/vpn_watchdog.sh 2>/dev/null || true
-
-# Общая точка перезапуска PassWall и ловушка всплесков нагрузки.
-step "[+] Проверяем защиту от лавины перезапусков"
-for f in /usr/bin/titan_pw_restart.sh /usr/bin/titan_loadwatch.sh; do
-  if [ -s "$f" ]; then
-    chmod 0755 "$f"
-  else
-    info "ВНИМАНИЕ: $f отсутствует — образ собран неполно"
-  fi
-done
 [ -f /etc/titan_load.log ] || : > /etc/titan_load.log 2>/dev/null || true
-ok "titan_pw_restart.sh и titan_loadwatch.sh на месте"
-
-# Здесь стояла замена tcp_proxy_mode и udp_proxy_mode с disable на
-# proxy — с обоснованием, что PassWall 26.8.26 при disable не создаёт
-# правил перенаправления вовсе. Это неверно, проверено на 26.8.26:
-#
-#   при disable                    при proxy
-#   psw_chn        → redirect      psw_chn        → redirect
-#   psw_chn_static → redirect      psw_chn_static → redirect
-#   остальное      → return        остальное      → redirect
-#
-# Правила создаются в обоих случаях. Разница ровно в замыкающем: при
-# disable непопавшее в списки идёт напрямую, при proxy — в туннель.
-# То есть замена превращала нашу схему в полное туннелирование, и
-# банки с Госуслугами уходили через зарубежный сервер — ровно то, чего
-# роутер не должен делать. Заодно при proxy отбрасывался весь QUIC,
-# а не только для туннелируемых адресов.
-#
-# Замена срабатывала на каждом обновлении и молча отменяла настройку,
-# выставленную вручную. Ничего здесь трогать не нужно: disable — это и
-# есть рабочее значение для схемы «всё напрямую, кроме списков».
-
-# ── Разовый перевод парка обратно в disable ──────────────────────
-# Убрать навязывание было половиной дела. /etc/config/passwall
-# сохраняется при обновлении, а до 185-й сборки установщик ставил proxy
-# при каждой загрузке — значит на всех проданных роутерах в конфиге так
-# и осталось полное туннелирование, и само по себе обновление его не
-# лечит. Вскрылось 10.09.2026 на роутере клиента, обновлённом со 153-й.
-#
-# Делаем ровно один раз и отмечаемся флагом. Флаг живёт в
-# /etc/config/atl_panel, а он переживает sysupgrade — в отличие от любой
-# метки в /etc, которую прошивка стёрла бы, и перевод повторялся бы на
-# каждом обновлении. Это и была исходная ошибка: выставленное руками
-# молча отменялось. Один раз — можно, каждый раз — нельзя.
-#
-# Трогаем только явный proxy. Любое другое значение оставляем как есть:
-# оно либо уже правильное, либо выставлено осознанно.
-if [ "$(uci -q get atl_panel.main.mode_migrated 2>/dev/null || true)" != "1" ]; then
-  PW_MODE_FIXED=0
-  for o in tcp_proxy_mode udp_proxy_mode; do
-    if [ "$(uci -q get passwall.@global[0].$o 2>/dev/null || true)" = "proxy" ]; then
-      uci -q set passwall.@global[0].$o='disable'
-      PW_MODE_FIXED=1
-    fi
-  done
-  if [ "$PW_MODE_FIXED" = 1 ]; then
-    uci -q commit passwall
-    ok "PassWall: полное туннелирование заменено маршрутизацией по спискам"
-  fi
-  uci -q set atl_panel.main.mode_migrated='1'
-  uci -q commit atl_panel
-fi
 
 # /etc/sysupgrade.conf тоже сохраняется при обновлении, поэтому новые
 # строки из образа до уже работающих роутеров не доезжают — как и с
@@ -376,7 +118,8 @@ for f in \
   "/etc/titan_installed" \
   "/etc/titan_ota_state" \
   "/etc/titan_ota_status" \
-  "/etc/titan_load.log"
+  "/etc/titan_load.log" \
+  "/etc/titan/"
 do
   grep -qxF "$f" /etc/sysupgrade.conf 2>/dev/null || echo "$f" >> /etc/sysupgrade.conf
 done
@@ -572,7 +315,7 @@ rm -f /usr/bin/youtube_strategy_autoselect.sh 2>/dev/null || true
 # Строки watchdog'ов вычищаем тоже: они переезжают на разнесённые минуты,
 # а grep ниже добавляет задачу, только когда её ещё нет — со старой
 # строкой в файле новое расписание никогда бы не доехало.
-grep -vE "youtube_strategy|after_passwall|autoselect|passwall.*subscribe|atl_nightly|vpn_watchdog|dns_watchdog|frpc_watchdog" /etc/crontabs/root > /tmp/atl_cron_tmp 2>/dev/null || true
+grep -vE "youtube_strategy|after_passwall|autoselect|passwall|atl_nightly|vpn_watchdog|dns_watchdog|frpc_watchdog|titan_pw_check|titan_pw_restart|titan_lists|titan_rules_check|apply_sub|update_sub_domain" /etc/crontabs/root > /tmp/atl_cron_tmp 2>/dev/null || true
 # Свою строку для подписки больше не ставим: расписание держит сам
 # PassWall (Loop Mode выше), а при загрузке отрабатывает boot_update —
 # и отрабатывает правильно, после построения правил. Два механизма
@@ -590,7 +333,6 @@ for job in \
   "1-59/5 * * * * /usr/bin/dns_watchdog.sh" \
   "3-59/5 * * * * /usr/bin/frpc_watchdog.sh" \
   "30 4 * * * /usr/bin/titan_ota.sh" \
-  "* * * * * /usr/bin/titan_pw_check.sh" \
   "* * * * * /usr/bin/titan_loadwatch.sh" \
   "* * * * * /usr/bin/titan_faultwatch.sh"
 do

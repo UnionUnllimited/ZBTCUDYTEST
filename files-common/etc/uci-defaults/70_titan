@@ -1,0 +1,63 @@
+#!/bin/sh
+# ═══════════════════════════════════════════════════════════════════
+#  Titan 2: set up the tunnel service, or move a PassWall router to it.
+#
+#  uci-defaults run once per firmware install, OTA included, before
+#  the services start. Everything here must be safe to run again.
+# ═══════════════════════════════════════════════════════════════════
+
+TAG=titan_setup
+
+# ── Subscription: a PassWall router keeps its own one ──────────────
+# Every router has its own user in the router Remnawave. The image only
+# carries the shared fallback URL; the real one is in PassWall's config.
+if [ "$(uci -q get titan.main.migrated)" != 1 ]; then
+	_old="$(uci -q get passwall.@subscribe_list[0].url 2>/dev/null)"
+	if [ -n "$_old" ]; then
+		uci -q set titan.main.sub_url="$_old"
+		logger -t $TAG "subscription moved over from PassWall"
+	fi
+	# PassWall used the "Router_" name filter and this exact client
+	# name; Remnawave answers by it, so keep both.
+	_keep="$(uci -q get passwall.@global_subscribe[0].filter_keep_list 2>/dev/null | awk '{print $1}')"
+	[ -n "$_keep" ] && uci -q set titan.main.keep_filter="$_keep"
+	_ua="$(uci -q get passwall.@subscribe_list[0].user_agent 2>/dev/null)"
+	[ -n "$_ua" ] && uci -q set titan.main.user_agent="$_ua"
+	# The server the client picked in PassWall cannot be mapped to a
+	# node tag before the first subscription download: start on auto.
+	uci -q set titan.main.server='auto'
+	uci -q set titan.main.migrated='1'
+	uci -q commit titan
+fi
+
+# ── PassWall leftovers ─────────────────────────────────────────────
+# The packages are gone with the old image, but its boot links and
+# cron jobs live in /etc and survive sysupgrade.
+rm -f /etc/rc.d/*passwall* /etc/rc.d/*after_passwall* 2>/dev/null
+rm -f /usr/share/passwall/rules/* 2>/dev/null
+rm -f /tmp/titan_pw_restart_at /tmp/atl_panel_update.lock 2>/dev/null
+
+# ── The service ────────────────────────────────────────────────────
+mkdir -p /etc/titan/active /etc/titan/lists /etc/titan/zap
+/etc/init.d/titan enable
+
+# ── Cron ───────────────────────────────────────────────────────────
+# Minutes are spread by the router's MAC, so the fleet does not hit
+# the subscription server and the list mirrors in the same second.
+_mac="$(tr -d ':' < /sys/class/net/br-lan/address 2>/dev/null)"
+_m=$(( 0x${_mac:-00000000} % 60 )) 2>/dev/null || _m=17
+_h=$(( 0x${_mac:-00000000} % 3 + 3 )) 2>/dev/null || _h=4
+CRON=/etc/crontabs/root
+touch $CRON
+grep -v '/usr/bin/titan ' $CRON > $CRON.titan 2>/dev/null
+{
+	echo "*/2 * * * * /usr/bin/titan watch"
+	echo "$_m */3 * * * /usr/bin/titan update sub"
+	echo "$(( (_m + 30) % 60 )) $_h * * * /usr/bin/titan update full"
+} >> $CRON.titan
+mv $CRON.titan $CRON
+
+# ── Keep the tunnel state over firmware updates ────────────────────
+grep -qxF "/etc/titan/" /etc/sysupgrade.conf 2>/dev/null || echo "/etc/titan/" >> /etc/sysupgrade.conf
+
+exit 0

@@ -9,7 +9,7 @@ config titan 'main'
 	# the "titan-policy-url" subscription header, then the built-in mirrors.
 	option policy_url ''
 	# Only nodes whose name contains this substring are used. Empty = all.
-	option keep_filter ''
+	option keep_filter 'Router_'
 	# A node with this name means the subscription is not paid.
 	option unpaid_marker 'Router_Telegram'
 	# 'auto' or a node tag from `titan nodes`
