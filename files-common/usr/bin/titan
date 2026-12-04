@@ -554,16 +554,20 @@ svc_test() { # svc [n]
 }
 
 # DPI is not deterministic: a blocked service sometimes slips through
-# once, and a working bypass sometimes fails once. Decide on a series,
-# each try on a different address.
-svc_check() { # svc tries -> 0 only if every try passed
-	local _i
-	_i=0
+# once, a working bypass sometimes fails once, and single addresses get
+# blocked by IP for a while. Decide on a series, each try on a
+# different address.
+svc_check() { # svc tries need -> 0 if at least `need` tries passed
+	local _i _ok
+	_i=0; _ok=0
 	while [ $_i -lt "$2" ]; do
-		svc_test "$1" $_i || return 1
+		svc_test "$1" $_i && _ok=$((_ok + 1))
+		# Not enough tries left to reach `need`: stop early.
+		[ $(( _ok + $2 - _i - 1 )) -lt "$3" ] && return 1
+		[ $_ok -ge "$3" ] && return 0
 		_i=$((_i + 1))
 	done
-	return 0
+	[ $_ok -ge "$3" ]
 }
 
 svc_alive() { # svc -> 1 only if three tries in a row failed
@@ -603,7 +607,7 @@ cmd_search() { # svc
 	if [ $(( $(now) - _np )) -gt 86400 ]; then
 		nfqws_start "$(nfqws_cmdline "$_s" "")"
 		sleep 1
-		if svc_check "$_s" 4; then
+		if svc_check "$_s" 4 4; then
 			_plain=1
 			log "zapret: $_s works direct without any bypass"
 		fi
@@ -618,7 +622,7 @@ cmd_search() { # svc
 		$NFQWS --dry-run --qnum=$QNUM $(expand_args "$_st") >/dev/null 2>&1 || { log "zapret: #$_n invalid for this nfqws"; continue; }
 		nfqws_start "$(nfqws_cmdline "$_s" "$_st")" || continue
 		sleep 1
-		if svc_check "$_s" 3; then
+		if svc_check "$_s" 4 3; then
 			_found="$_st"
 			log "zapret: $_s works with #$_n: $_st"
 			break
