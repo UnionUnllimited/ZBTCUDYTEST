@@ -268,7 +268,11 @@ cmd_update() {
 				service_restart
 			fi
 		else
-			echo "regen" > "$ETC/last_error"
+			_e="$(jsonfilter -i "$RUN/gen.json" -e '@.error' 2>/dev/null)"
+			echo "${_e:-regen}" > "$ETC/last_error"
+			# Keep the expiry date fresh even when the nodes are unusable:
+			# the panel shows it next to "not paid".
+			mv "$RUN/sub.info.new" "$ETC/sub.info" 2>/dev/null
 			# The new subscription is broken: the old cache stays in use.
 			lock_free update; trap - EXIT
 			return 1

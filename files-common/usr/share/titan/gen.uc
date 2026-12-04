@@ -473,17 +473,18 @@ if (body == null)
 	fail('no subscription cache at ' + SUB);
 
 let raw_nodes = nodes_from_body(body);
-let nodes = [], unpaid = false, skipped = 0, seen = {};
+let nodes = [], unpaid = false, skipped = 0, stubs = 0, seen = {};
 for (let n in raw_nodes) {
 	if (UNPAID != '' && index(n.name, UNPAID) >= 0) {
 		unpaid = true;
 		continue;
 	}
-	if (KEEP != '' && index(n.name, KEEP) < 0) {
-		skipped++;
+	// Expired or disabled users get placeholder hosts on 0.0.0.0.
+	if (is_stub(n.address) || !n.port) {
+		stubs++;
 		continue;
 	}
-	if (is_stub(n.address) || !n.port) {
+	if (KEEP != '' && index(n.name, KEEP) < 0) {
 		skipped++;
 		continue;
 	}
@@ -496,9 +497,11 @@ for (let n in raw_nodes) {
 }
 
 if (length(nodes) == 0) {
+	if (stubs > 0)
+		unpaid = true;
 	writefile(OUT + '/gen.json', sprintf('%J\n', {
 		ok: false, error: unpaid ? 'unpaid' : 'no_nodes',
-		parsed: length(raw_nodes), skipped, unpaid
+		parsed: length(raw_nodes), skipped, stubs, unpaid
 	}));
 	fail(unpaid ? 'subscription is not paid' : 'no usable nodes in the subscription');
 }
@@ -619,7 +622,7 @@ writefile(OUT + '/nodes.json.new', sprintf('%J\n', node_info));
 writefile(OUT + '/youtube.hosts.new', hostlist(svc_sets.youtube));
 writefile(OUT + '/discord.hosts.new', hostlist(svc_sets.discord));
 writefile(OUT + '/gen.json', sprintf('%J\n', {
-	ok: true, nodes: length(nodes), parsed: length(raw_nodes), skipped, unpaid,
+	ok: true, nodes: length(nodes), parsed: length(raw_nodes), skipped, stubs, unpaid,
 	fake_domains: length(keys(fake)), lists: counts
 }));
 print(sprintf('nodes=%d fake_domains=%d\n', length(nodes), length(keys(fake))));
