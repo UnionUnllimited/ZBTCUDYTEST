@@ -51,7 +51,9 @@
 		"full:apple.com", "full:archlinux.org", "full:huawei.com", "full:lenovo.com",
 		"full:ppy.sh", "full:showip.net", "full:whoer.net", "full:windowsupdate.com",
 		"domain:pandora361.online", "domain:titanvps.click", "domain:titanvps.pro",
-		"domain:storage.yandexcloud.net", "domain:jsdelivr.net", "domain:mgsm163.ru"
+		"domain:storage.yandexcloud.net", "domain:jsdelivr.net", "domain:mgsm163.ru",
+		"domain:ipinfo.io", "domain:ifconfig.me", "domain:ifconfig.co", "domain:ip-api.com", "domain:icanhazip.com",
+		"domain:2ip.ru", "domain:2ip.io", "domain:whatismyipaddress.com", "domain:myip.com", "domain:browserleaks.com"
 	],
 
 	"block_quic": true,

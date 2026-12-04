@@ -59,6 +59,7 @@ uptime_s() { read -r _u _r < /proc/uptime; echo "${_u%%.*}"; }
 # ── locks ────────────────────────────────────────────────────────
 # mkdir is atomic; a lock older than its limit belongs to a dead run.
 lock_take() {
+	local _age _at _l _max _pid
 	_l="$RUN/lock.$1"; _max="$2"
 	if mkdir "$_l" 2>/dev/null; then
 		uptime_s > "$_l/at"; echo $$ > "$_l/pid"
@@ -81,6 +82,7 @@ lock_free() { rm -rf "$RUN/lock.$1"; }
 UA="$(cfg user_agent)"; [ -n "$UA" ] || UA=passwall
 
 curl_get() { # url out headers [extra curl args]
+	local _ch _co _cu
 	_cu="$1"; _co="$2"; _ch="$3"; shift 3
 	if [ -n "$_ch" ]; then
 		curl -fsSL --connect-timeout 10 -m 90 -A "$UA" -D "$_ch" -o "$_co" "$@" "$_cu" 2>/dev/null
@@ -92,6 +94,7 @@ curl_get() { # url out headers [extra curl args]
 # Provider DNS often answers NXDOMAIN for VPN infrastructure. Ask public
 # resolvers directly, then Google's DoH by IP, which nobody can rewrite.
 resolve_public() {
+	local _ip _ns
 	for _ns in 8.8.8.8 1.1.1.1 77.88.8.8; do
 		_ip="$(nslookup "$1" $_ns 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n +2 | head -n 1)"
 		[ -n "$_ip" ] && { echo "$_ip"; return 0; }
@@ -103,6 +106,7 @@ resolve_public() {
 }
 
 fetch() { # url out [headers]
+	local _fh _fip
 	curl_get "$1" "$2" "${3:-}" && return 0
 	_fh="$(echo "$1" | sed -n 's#^https\{0,1\}://\([^/:]*\).*#\1#p')"
 	case "$_fh" in ""|*[!a-zA-Z0-9.-]*) return 1 ;; esac
@@ -112,6 +116,7 @@ fetch() { # url out [headers]
 
 # fetch_any out min_lines url... — first mirror that gives enough lines.
 fetch_any() {
+	local _min _n _out _u
 	_out="$1"; _min="$2"; shift 2
 	for _u in "$@"; do
 		rm -f "$_out.tmp"
@@ -135,6 +140,7 @@ pq() { jsonfilter -i "$(policy_file)" -e "$1" 2>/dev/null; }
 
 # ── subscription ─────────────────────────────────────────────────
 sub_url() {
+	local _u
 	_u="$(cfg sub_url)"
 	case "$_u" in ""|__*) return 1 ;; esac
 	echo "$_u"
@@ -146,6 +152,7 @@ hdr() { # file name -> value (case-insensitive header)
 
 # Download the subscription into $RUN/sub.new. Returns 1 on failure.
 fetch_sub() {
+	local _exp _info _pol _url
 	_url="$(sub_url)" || { log "no subscription URL"; return 1; }
 	rm -f "$RUN/sub.new" "$RUN/sub.hdr"
 	fetch "$_url" "$RUN/sub.new" "$RUN/sub.hdr" || { log "subscription download failed"; return 1; }
@@ -163,6 +170,7 @@ fetch_sub() {
 }
 
 fetch_policy() {
+	local _pu
 	_pu="$(cfg policy_url)"
 	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$RUN/sub.info.new" 2>/dev/null)"
 	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$ETC/sub.info" 2>/dev/null)"
@@ -179,6 +187,7 @@ fetch_policy() {
 }
 
 update_lists() {
+	local _i _min _name _svc
 	_i=0
 	for _name in $(pq '@.domain_lists[*].name'); do
 		_min=$(pq "@.domain_lists[$_i].min_lines"); [ -n "$_min" ] || _min=1
@@ -215,6 +224,7 @@ build_proxy4() {
 # xray, and only then move it into $ACT. Returns 0 if $ACT changed.
 REGEN_CHANGED=0
 regen() { # sub_file
+	local _f
 	REGEN_CHANGED=0
 	rm -rf "$STG"; mkdir -p "$STG"
 	if ! ucode "$SHARE/gen.uc" "$1" "$(policy_file)" "$LISTS" "$STG" \
@@ -245,6 +255,7 @@ regen() { # sub_file
 }
 
 cmd_update() {
+	local _e _force _sub_changed _what
 	_what="${1:-sub}"; _force="${2:-}"
 	lock_take update 900 || { echo "busy"; return 1; }
 	trap 'lock_free update' EXIT
@@ -369,6 +380,7 @@ load_proxy4() {
 # Node addresses never go into the tunnel: a phone running our own app
 # on this Wi-Fi must reach the nodes directly.
 load_bypass_nodes() {
+	local _h _ip
 	[ -s "$ACT/nodes.json" ] || return 0
 	for _h in $(jsonfilter -i "$ACT/nodes.json" -e '@[*].address' 2>/dev/null | sort -u); do
 		case "$_h" in
@@ -384,6 +396,7 @@ load_bypass_nodes() {
 
 # ── xray API ─────────────────────────────────────────────────────
 api_wait() {
+	local _t
 	_t=0
 	while [ $_t -lt 30 ]; do
 		"$XRAY" api bi --server=$API auto >/dev/null 2>&1 && return 0
@@ -403,6 +416,7 @@ svc_state() { cat "$ETC/zap/$1.state" 2>/dev/null || echo vpn; }
 
 # Apply the runtime choices: chosen node and which services go direct.
 apply_overrides() {
+	local _b _s _srv
 	_srv="$(cfg server)"
 	if [ -n "$_srv" ] && [ "$_srv" != auto ] && valid_node "$_srv"; then
 		bo_set auto "$_srv"
@@ -423,6 +437,7 @@ apply_overrides() {
 }
 
 svc_mode() {
+	local _m
 	_m="$(cfg "$1")"
 	case "$_m" in auto|vpn|direct) echo "$_m" ;; *) echo auto ;; esac
 }
@@ -436,6 +451,7 @@ svc_args() { cat "$ETC/zap/$1.args" 2>/dev/null; }
 
 # Assemble nfqws profiles: a service gets one only when it goes direct.
 nfqws_cmdline() { # [svc candidate_args]
+	local _a _line _s
 	_line=""
 	for _s in youtube discord; do
 		_a=""
@@ -491,6 +507,7 @@ zq_rules() {
 
 # Real address of a host, bypassing our own FakeDNS.
 real_ip() {
+	local _ip
 	_ip="$(curl -s -m 6 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
 		| jsonfilter -e '@.Answer[*].data' 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1)"
 	[ -n "$_ip" ] || _ip="$(resolve_public "$1")"
@@ -502,6 +519,7 @@ real_ip() {
 # test_bytes within test_time: DPI that throttles instead of blocking
 # lets a small page through, so "it opened" is not enough.
 svc_test() { # svc
+	local _got _host _ip _need _tmax _url
 	_url="$(pq "@.services.$1.test_url")"
 	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
 	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
@@ -525,6 +543,7 @@ svc_set_state() { # svc state [args]
 }
 
 cmd_search() { # svc
+	local _found _n _prev _s _st
 	_s="$1"
 	lock_take zapret 1200 || { echo "busy"; return 1; }
 	trap 'lock_free zapret' EXIT
@@ -571,6 +590,7 @@ cmd_search() { # svc
 dns_ok() { nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; }
 
 cmd_watch() {
+	local _at _f _last _m _need_nfqws _s _tick
 	[ "$(cfg enabled)" = 1 ] || return 0
 	[ -s "$ACT/config.json" ] || { cmd_update sub >/dev/null 2>&1; return 0; }
 	lock_take watch 300 || return 0
@@ -651,6 +671,7 @@ spawn_search() {
 json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]/ /g'; }
 
 cmd_nodes() {
+	local _alive _cnt _delay _first _i _name _tag _vars
 	_vars="$(curl -s -m 3 "$METRICS" 2>/dev/null)"
 	printf '['
 	_first=1
@@ -673,6 +694,7 @@ cmd_nodes() {
 }
 
 cmd_status() {
+	local _en _err _exp _first _fo _n _run _s _searching _unpaid _upd
 	_en=false; [ "$(cfg enabled)" = 1 ] && _en=true
 	_run=false; pidof xray >/dev/null && _run=true
 	_fo=false; [ -f "$RUN/failopen" ] && _fo=true
