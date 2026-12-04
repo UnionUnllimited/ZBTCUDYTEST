@@ -478,17 +478,29 @@ nfqws_stop() {
 
 # shellcheck disable=SC2086
 nfqws_start() { # cmdline
+	local _w
 	nfqws_stop
 	[ -n "$1" ] || { zq_rules; return 0; }
 	$NFQWS --qnum=$QNUM --daemon --pidfile="$RUN/nfqws.pid" $1 >/dev/null 2>&1 || {
 		log "nfqws failed to start"
 		return 1
 	}
+	# --daemon returns before the pid file exists; the queue rules must
+	# not be skipped for that, or every test runs without a bypass.
+	_w=0
+	while ! nfqws_running && [ $_w -lt 30 ]; do
+		usleep 100000 2>/dev/null || sleep 1
+		_w=$((_w + 1))
+	done
+	nfqws_running || { log "nfqws did not come up"; return 1; }
 	zq_rules
 	return 0
 }
 
-nfqws_running() { [ -f "$RUN/nfqws.pid" ] && kill -0 "$(cat "$RUN/nfqws.pid")" 2>/dev/null; }
+nfqws_running() {
+	[ -s "$RUN/nfqws.pid" ] && kill -0 "$(cat "$RUN/nfqws.pid")" 2>/dev/null && return 0
+	pidof nfqws >/dev/null
+}
 
 # Queue rules exist only while nfqws runs: without it there is nothing
 # to queue for, and every HTTPS connection would pay for the detour.
