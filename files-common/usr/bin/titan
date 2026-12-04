@@ -622,8 +622,69 @@ svc_ips() { # host
 # test_bytes within test_time: DPI that throttles instead of blocking
 # lets a small page through, so "it opened" is not enough.
 # The second argument rotates through the host's addresses.
+# YouTube video comes from googlevideo caches, often in another network
+# than youtube.com (even a Google cache inside the provider), and DPI
+# treats them differently: the page may open while no video plays. With
+# "video" in the policy the test pulls real video bytes. A player request
+# for a known clip gives a stream URL bound to our address (kept for an
+# hour); test_bytes of it must arrive within test_time.
+yt_video_url() { # n -> URL; 0 ok, 1 YouTube unreachable, 2 no URL in its answer
+	local _f _cnt _k _ip
+	_f="$RUN/ytv.url"
+	if [ -s "$_f" ] && [ -z "$(find "$_f" -mmin +60 2>/dev/null)" ]; then
+		cat "$_f"; return 0
+	fi
+	_cnt=$(svc_ips www.youtube.com | wc -l)
+	[ "$_cnt" -gt 0 ] || return 1
+	_k=$(( ( ${1:-0} % _cnt ) + 1 ))
+	_ip="$(svc_ips www.youtube.com | sed -n "${_k}p")"
+	rm -f "$RUN/ytv.json"
+	curl -s -m 8 --connect-timeout 4 --local-port $TEST_PORTS \
+		--resolve "www.youtube.com:443:$_ip" -A "$(pq '@.services.youtube.video.ua')" \
+		-H 'Content-Type: application/json' \
+		-d "{\"videoId\":\"$(pq '@.services.youtube.video.id')\",\"context\":{\"client\":$(pq '@.services.youtube.video.client')}}" \
+		-o "$RUN/ytv.json" 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false' 2>/dev/null
+	jsonfilter -i "$RUN/ytv.json" -e '@.playabilityStatus.status' >/dev/null 2>&1 || return 1
+	jsonfilter -i "$RUN/ytv.json" -e '@.streamingData.adaptiveFormats[*].url' 2>/dev/null \
+		| head -n 1 > "$_f.tmp"
+	if [ -s "$_f.tmp" ]; then
+		mv "$_f.tmp" "$_f"; cat "$_f"; return 0
+	fi
+	rm -f "$_f.tmp"
+	return 2
+}
+
+svc_test_video() { # svc n -> 0 ok, 1 failed, 2 cannot test video here
+	local _url _r _host _ip _cnt _k _need _tmax _res
+	_url="$(yt_video_url "$2")"; _r=$?
+	[ $_r -eq 0 ] || return $_r
+	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
+	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
+	_host="$(echo "$_url" | sed -n 's#^https://\([^/]*\)/.*#\1#p')"
+	[ -n "$_host" ] || return 2
+	_cnt=$(svc_ips "$_host" | wc -l)
+	[ "$_cnt" -gt 0 ] || return 1
+	_k=$(( ( $2 % _cnt ) + 1 ))
+	_ip="$(svc_ips "$_host" | sed -n "${_k}p")"
+	_res=$(curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
+		--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' -o /dev/null \
+		-w '%{http_code} %{size_download}' "$_url&range=0-$((_need - 1))" 2>/dev/null)
+	case "${_res%% *}" in
+	200|206) [ "${_res##* }" -ge "$_need" ] ;;
+	403|404|410) rm -f "$RUN/ytv.url"; return 1 ;;	# expired or our address changed
+	*) return 1 ;;
+	esac
+}
+
 svc_test() { # svc [n]
-	local _url _need _tmax _host _ip _got _cnt _k
+	local _url _need _tmax _host _ip _got _cnt _k _r
+	if [ -n "$(pq "@.services.$1.video.id")" ]; then
+		svc_test_video "$1" "${2:-0}"; _r=$?
+		[ $_r -eq 2 ] || return $_r
+		# A good answer without a stream URL: the player API changed.
+		# Test the page as before rather than fail the service.
+		[ -f "$RUN/ytv.warned" ] || { touch "$RUN/ytv.warned"; log "zapret: no video URL from YouTube, testing the page only"; }
+	fi
 	_url="$(pq "@.services.$1.test_url")"
 	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
 	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
