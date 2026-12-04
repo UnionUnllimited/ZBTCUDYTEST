@@ -224,7 +224,7 @@ regen() { # sub_file
 		return 1
 	fi
 	cp "$STG/gen.json" "$RUN/gen.json"
-	if ! "$XRAY" run -test -c "$STG/config.json.new" > "$RUN/xray-test.log" 2>&1; then
+	if ! "$XRAY" run -test -format json -c "$STG/config.json.new" > "$RUN/xray-test.log" 2>&1; then
 		log "xray rejected the new config: $(tail -n 3 "$RUN/xray-test.log" | tr '\n' ' ')"
 		return 1
 	fi
