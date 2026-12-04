@@ -305,6 +305,17 @@ service_restart() {
 
 # ── nftables and routing ─────────────────────────────────────────
 net_up() {
+	local _quic_skip _quic_reject
+	# QUIC to tunnelled destinations: refuse it outright instead of
+	# dropping it in xray. A refusal makes apps (YouTube first of all)
+	# fall back to TCP at once; a silent drop makes them wait seconds.
+	_quic_skip=""; _quic_reject=""
+	if [ "$(pq '@.block_quic')" != false ]; then
+		_quic_skip='ip daddr { 198.18.0.0/15 } udp dport 443 return
+			ip daddr @proxy4 udp dport 443 return'
+		_quic_reject='iifname "'$LAN_IF'" ip daddr { 198.18.0.0/15 } udp dport 443 reject
+			iifname "'$LAN_IF'" ip daddr @proxy4 udp dport 443 reject'
+	fi
 	nft delete table ip titan 2>/dev/null
 	nft -f - <<-EOF
 	table ip titan {
@@ -328,6 +339,7 @@ net_up() {
 			iifname != { "$LAN_IF", "lo" } return
 			meta mark & $MARK_XRAY == $MARK_XRAY return
 			ip daddr @bypass4 return
+			$_quic_skip
 			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 		}
@@ -343,6 +355,7 @@ net_up() {
 		chain dot_block {
 			type filter hook forward priority filter - 1; policy accept;
 			iifname "$LAN_IF" tcp dport 853 reject with tcp reset
+			$_quic_reject
 		}
 		chain zq_post { type filter hook postrouting priority 101; policy accept; }
 		chain zq_pre { type filter hook prerouting priority -99; policy accept; }
