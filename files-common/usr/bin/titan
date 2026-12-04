@@ -55,6 +55,11 @@ log() {
 cfg() { uci -q get "titan.main.$1"; }
 now() { date +%s; }
 uptime_s() { read -r _u _r < /proc/uptime; echo "${_u%%.*}"; }
+# Right after a restart of titan, the network or the line, direct tests
+# fail for a while (nfqws restarting, links coming up). Such failures
+# say nothing about the bypass, so the checks wait two minutes.
+settle_mark() { uptime_s > "$RUN/settle_at"; }
+settled() { [ $(( $(uptime_s) - $(cat "$RUN/settle_at" 2>/dev/null || echo 0) )) -ge 120 ]; }
 
 # ── locks ────────────────────────────────────────────────────────
 # mkdir is atomic; a lock older than its limit belongs to a dead run.
@@ -789,6 +794,7 @@ cmd_watch() {
 	fi
 	if [ -f "$RUN/wan_down" ]; then
 		rm -f "$RUN/wan_down"
+		settle_mark
 		log "watch: internet is back"
 	fi
 
@@ -876,6 +882,7 @@ cmd_watch() {
 		[ "$_m" = vpn ] && continue
 		if [ "$(svc_state "$_s")" = direct ]; then
 			[ $((_tick % 2)) = 1 ] && continue
+			settled || continue
 			svc_alive "$_s" && continue
 			log "watch: $_s stopped working direct (3 tries), switching to VPN"
 			# A "no bypass needed" verdict that did not last is a fluke
@@ -1010,6 +1017,7 @@ watch)
 	cmd_watch ;;
 post-start)
 	# Run once by procd right after xray: rules first, then the choices.
+	settle_mark
 	if api_wait; then
 		net_up
 		apply_overrides
@@ -1022,6 +1030,7 @@ net-up)
 	net_up ;;
 net-check)
 	# From the iface hotplug: only while the tunnel is meant to be on.
+	settle_mark
 	if [ "$(cfg enabled)" = 1 ] && [ ! -f "$RUN/failopen" ] && pidof xray >/dev/null; then
 		net_check
 	fi ;;
