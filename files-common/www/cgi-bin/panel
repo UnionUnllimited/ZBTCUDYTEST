@@ -1238,6 +1238,21 @@ input::placeholder{color:var(--dim)}
 /* Тональные, без обводки: цвет несёт смысл сам. */
 .err{margin-bottom:14px;padding:11px 14px;border-radius:13px;border:0;background:var(--bad-dim);color:var(--bad);font-size:13.5px;text-align:center;font-weight:500}
 .msg{margin-bottom:14px;padding:11px 14px;border-radius:13px;border:0;background:var(--ok-dim);color:var(--ok);font-size:13.5px;text-align:center;font-weight:500}
+/* ══ Clean skin (login) ══ */
+:root,[data-theme="dark"]{--bg:#000;--s1:#1C1C1E;--s2:#2C2C2E;--txt:#F2F2F7;--mut:#AEAEB2;--dim:#8E8E93;--btn:#F2F2F7;--on-btn:#000;--btn2:#2C2C2E}
+[data-theme="light"]{--bg:#F2F2F7;--s1:#FFFFFF;--s2:#F2F2F7;--txt:#111113;--mut:#6C6C70;--dim:#8E8E93;--btn:#111113;--on-btn:#FFF;--btn2:#E9E9EB}
+body{background:var(--bg) !important;color:var(--txt) !important;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,'Rubik',sans-serif !important}
+body::before,body::after{display:none !important}
+.logo{background:none !important;-webkit-text-fill-color:currentColor !important;color:var(--txt) !important;letter-spacing:.5px !important}
+.logo-sub,.hint,.panel-version{color:var(--dim) !important}
+.logo-model{background:var(--s1) !important;color:var(--mut) !important;border:0 !important}
+.card{background:var(--s1) !important;border:0 !important;box-shadow:0 1px 2px rgba(0,0,0,.03) !important;border-radius:24px !important}
+.mac-row{background:var(--s2) !important;border:0 !important}
+input{background:var(--s2) !important;border:1px solid transparent !important;color:var(--txt) !important;border-radius:12px !important}
+.btn-login{background:var(--btn) !important;color:var(--on-btn) !important;border-radius:999px !important;box-shadow:none !important;background-image:none !important}
+.btn-s{background:var(--btn2) !important;color:var(--txt) !important;border:0 !important;border-radius:999px !important}
+.theme-toggle,.cb,.pw-btn{background:var(--s1) !important;color:var(--mut) !important;border:0 !important}
+.msg,.err{border:0 !important}
 </style>
 </head>
 <body>
