@@ -1334,6 +1334,10 @@ fi
 # ─── API: список устройств ─────────────────────────────────────
 # The kind of a device from what it said over DHCP (see hotplug.d/dhcp).
 dev_kind(){
+  _k="$(dev_kind_dhcp "$1")"
+  if [ -n "$_k" ]; then printf '%s' "$_k"; else dev_kind_mac "$1"; fi
+}
+dev_kind_dhcp(){
   _l="$(grep "^$1|" /etc/titan/dhcpinfo 2>/dev/null | tail -n 1 || true)"
   [ -n "$_l" ] || return 0
   _vc="$(printf '%s' "$_l" | cut -d'|' -f2)"; _ro="$(printf '%s' "$_l" | cut -d'|' -f3)"
@@ -1345,6 +1349,10 @@ dev_kind(){
     dhcpcd*) printf '%s' "Устройство Linux" ;;
     *) case ",$_ro," in *,108,*|*,114,*) printf '%s' "iPhone, iPad или Mac" ;; esac ;;
   esac
+}
+# Phones hide their real address behind a random one (second hex digit 2, 6, a or e).
+dev_kind_mac(){
+  case "$1" in ?[26ae]:*) printf '%s' "Телефон или планшет" ;; esac
 }
 
 if [ "${GET_ACT:-}" = "api_devices" ]; then
@@ -2922,7 +2930,7 @@ button.item:active{background:rgba(228,232,237,.05)}
   <div class="wiz-box" style="max-height:calc(100vh - 32px);overflow:auto">
     <div class="wiz-step active" id="wiz0">
       <div class="wiz-title">Настройка роутера</div>
-      <div class="wiz-desc">Роутер уже работает. Задайте свою сеть Wi-Fi и пароль от этой страницы.</div>
+      <div class="wiz-desc">Роутер уже работает. Задайте свою сеть <span style="white-space:nowrap">Wi-Fi</span> и пароль от этой страницы.</div>
       <div class="fr-how">
         <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные напрямую. На телефоны и компьютеры ничего устанавливать не нужно.</span></div>
         <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: обходит замедление, а если не выходит, пускает их через VPN.</span></div>
