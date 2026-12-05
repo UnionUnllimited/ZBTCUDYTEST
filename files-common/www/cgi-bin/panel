@@ -333,7 +333,7 @@ pw_node_label(){
   node="$1"
   [ -n "$node" ] || return 0
   if [ "$node" = "auto" ]; then
-    printf "%s" "Авто — самый быстрый"
+    printf "%s" "Авто (самый быстрый)"
     return 0
   fi
   label="$(jsonfilter -i "$TITAN_NODES" -e "@[@.tag='$node'].name" 2>/dev/null || true)"
@@ -1882,7 +1882,7 @@ REBOOTPAGE
     # волны раскатки и без случайной задержки внутри часа.
     ota_spawn now
     echo "Status: 303 See Other"
-    echo "Location: /cgi-bin/panel?page=adv&ota=1&m=$(qenc 'Обновление запущено. Если есть версия новее — роутер скачает её и перезагрузится сам.')"
+    echo "Location: /cgi-bin/panel?page=adv&ota=1&m=$(qenc 'Обновление запущено. Если есть версия новее, роутер скачает её и перезагрузится сам.')"
     echo ""; exit 0
     ;;
   pw_change_node)
@@ -2047,7 +2047,7 @@ case "$(bypass_state)" in
     BYPASS_LABEL="Отключён"
     BYPASS_BTN="Включить VPN"
     BYPASS_ACT="bypass_enable"
-    BYPASS_DESC="VPN выключен — некоторые сайты могут быть недоступны."
+    BYPASS_DESC="VPN выключен, заблокированные сайты не открываются."
     BYPASS_DOT="bad"
     ;;
 esac
@@ -2116,8 +2116,8 @@ if pw_exists; then
     echo "$PW_TMP" | while IFS="$(printf '\t')" read -r sec rem; do
       [ -n "${sec:-}" ] || continue; [ -n "${rem:-}" ] || rem="$sec"
       label="$rem"
-      case "$label" in TitanSwitch|TITANSWITCH|titanswitch) label="Авто — самый быстрый" ;; esac
-      case "$sec" in *TitanSwitch*|*TITANSWITCH*|*titanswitch*) label="Авто — самый быстрый" ;; esac
+      case "$label" in TitanSwitch|TITANSWITCH|titanswitch) label="Авто (самый быстрый)" ;; esac
+      case "$sec" in *TitanSwitch*|*TITANSWITCH*|*titanswitch*) label="Авто (самый быстрый)" ;; esac
       label="$(normalize_server_label "$label")"
       ES_SEC="$(he "$sec")"; ES_REM="$(he "$label")"
       if [ "$PW_CURRENT" = "$sec" ]; then
@@ -2190,7 +2190,7 @@ WIFI5_SEPARATE="0"
 { [ "$CUR_5_SSID" != "$CUR_24_SSID" ] || [ "$CUR_5_KEY" != "$CUR_24_KEY" ]; } && WIFI5_SEPARATE="1"
 if [ "$WAN_HAS_IP" = "1" ]; then
   ST_INET="Подключён"
-  FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён — здесь ничего настраивать не нужно."
+  FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён, здесь ничего настраивать не нужно."
 else
   ST_INET="Нет подключения"
   FR_INET_CLASS="bad"; FR_INET_TXT="Интернета пока нет. Проверьте, что кабель провайдера вставлен в порт WAN. Если провайдер выдал логин и пароль, введите их ниже."
@@ -2208,10 +2208,10 @@ if [ "$SUB_UNPAID" = "1" ]; then
   FR_SUB_TXT="Подписка не оплачена: VPN, YouTube и Discord сейчас недоступны. Оплатить её можно в Telegram-боте."
 elif [ -n "$SUB_EXPIRE_TXT" ]; then
   SUB_DOT="ok"; ST_SUB="Оплачена до ${SUB_EXPIRE_TXT}"
-  FR_SUB_TXT="Подписка оплачена до ${SUB_EXPIRE_TXT}. Продлить её можно в Telegram-боте — роутер подхватит оплату сам."
+  FR_SUB_TXT="Подписка оплачена до ${SUB_EXPIRE_TXT}. Продлить её можно в Telegram-боте, роутер заметит оплату сам."
 else
   SUB_DOT="ok"; ST_SUB="Активна"
-  FR_SUB_TXT="Подписку можно продлить в Telegram-боте — роутер подхватит оплату сам."
+  FR_SUB_TXT="Подписку можно продлить в Telegram-боте, роутер заметит оплату сам."
 fi
 
 # Hero: one sentence about the whole router, worst news first.
@@ -2226,7 +2226,7 @@ elif [ "$BYPASS_DOT" != "ok" ]; then
 elif [ "$YT_DOT" = "warn" ] || [ "$DC_DOT" = "warn" ]; then
   HERO_CLASS="warn"; HERO_TITLE="Настраиваем YouTube и Discord"; HERO_SUB="Это займёт несколько минут"
 fi
-ES_VPN_SHORT="$(he "$(printf '%s' "$PW_CURRENT_LABEL" | sed 's/ — самый быстрый//')")"
+ES_VPN_SHORT="$(he "$(printf '%s' "$PW_CURRENT_LABEL" | sed 's/ (самый быстрый)//')")"
 
 echo "Content-type: text/html; charset=utf-8"
 echo ""
@@ -2895,15 +2895,15 @@ button.item:active{background:rgba(228,232,237,.05)}
 <div id="wizOverlay">
   <div class="wiz-box" style="max-height:calc(100vh - 32px);overflow:auto">
     <div class="wiz-step active" id="wiz0">
-      <div class="wiz-title">Добро пожаловать!</div>
-      <div class="wiz-desc">Роутер уже работает. Осталось задать свою сеть Wi-Fi и пароль от этой страницы — это займёт минуту.</div>
+      <div class="wiz-title">Настройка роутера</div>
+      <div class="wiz-desc">Роутер уже работает. Задайте свою сеть Wi-Fi и пароль от этой страницы.</div>
       <div class="fr-how">
-        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные — напрямую, на полной скорости. На телефоны и компьютеры ничего устанавливать не нужно.</span></div>
-        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: подбирает способ обойти замедление, а если это не получается, пускает их через VPN.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные напрямую. На телефоны и компьютеры ничего устанавливать не нужно.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: обходит замедление, а если не выходит, пускает их через VPN.</span></div>
         <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-card"/></svg></span><span>${FR_SUB_TXT}</span></div>
       </div>
 
-      <div class="fr-sec">Ваша сеть Wi-Fi<button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button></div>
+      <div class="fr-sec">Ваша сеть Wi-Fi</div>
       <div class="wiz-field">
         <label>Название сети (латиницей)</label>
         <div class="ssid-row">
@@ -2919,7 +2919,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         </div>
       </div>
 
-      <div class="fr-sec">Пароль от этой страницы<button class="help-btn" type="button" onclick="helpShow('panel')" aria-label="Что это">?</button></div>
+      <div class="fr-sec">Пароль от этой страницы</div>
       <div class="wiz-field">
         <label>Новый пароль (логин остаётся ${ES_CUR_LOGIN})</label>
         <div class="pw-wrap">
@@ -2928,7 +2928,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         </div>
       </div>
 
-      <div class="fr-sec">Интернет<button class="help-btn" type="button" onclick="helpShow('inet')" aria-label="Что это">?</button></div>
+      <div class="fr-sec">Интернет</div>
       <div class="fr-inet ${FR_INET_CLASS}" id="frInet">${FR_INET_TXT}</div>
       <button class="link-btn" type="button" id="frPppLink" onclick="frPppToggle()" style="margin:0">Провайдер выдал логин и пароль?</button>
       <div id="wizWanPPP" style="display:none;flex-direction:column;gap:10px">
@@ -2956,8 +2956,8 @@ button.item:active{background:rgba(228,232,237,.05)}
     <div>
       <div class="card-head">
         <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
-        <button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button>
       </div>
+      <p class="sheet-note">Одна сеть на 2,4 и 5 ГГц. После сохранения подключите устройства заново.</p>
       <label>Название сети</label>
       <div class="ssid-row">
         <span class="ssid-pfx">Titan-</span>
@@ -2997,8 +2997,9 @@ button.item:active{background:rgba(228,232,237,.05)}
   <div id="devCard">
     <div class="card-head">
       <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-device"/></svg></span>Устройства</div>
-      <span style="display:flex;align-items:center"><span id="dev-count" style="font-size:12px;color:var(--dim)"></span><button class="help-btn" type="button" onclick="helpShow('devices')" aria-label="Что это">?</button></span>
+      <span id="dev-count" style="font-size:13px;color:var(--dim)"></span>
     </div>
+    <p class="sheet-note">Телевизору Samsung или LG, на котором плохо работает YouTube, выберите «YouTube и Discord через VPN». <a href="javascript:void(0)" onclick="helpShow('devices')">Подробнее</a></p>
     <div id="devList" style="display:grid;gap:0">
       <div style="color:var(--dim);font-size:13px;padding:8px 0">Загрузка…</div>
     </div>
@@ -3222,17 +3223,40 @@ button.item:active{background:rgba(228,232,237,.05)}
   .ssid-pfx{background:var(--s3);color:var(--txt)}
   .link-btn{color:var(--acc-on)}
   .wiz-skip{color:var(--dim)}
+
+  /* De-slop: left-aligned status, quiet rows, varied radii, no badges */
+  .hero{text-align:left;padding:14px 4px 6px}
+  .hero-title{font-size:30px;font-weight:700;letter-spacing:-.6px;line-height:1.15}
+  .hero.warn .hero-title{color:var(--warn)}
+  .hero.bad .hero-title{color:var(--bad)}
+  .hero-sub{font-size:15px;margin-top:6px}
+  .g-label{margin:22px 4px 8px;font-size:13px}
+  .group{border-radius:16px}
+  .g-row .st-dot.ok{display:none}
+  .g-row .st-dot{order:3;margin-left:-4px}
+  .g-val{order:2}
+  .g-chev{order:4}
+  input,select{border-radius:10px !important}
+  .sheet-box,.help-box,.wiz-box{border-radius:20px !important}
+  .sheet-note{font-size:14px;line-height:1.5;color:var(--mut);margin:0 0 12px}
+  .sheet-note a{color:var(--acc-on);text-decoration:none}
+  .acc-note{font-size:14px;line-height:1.5;color:var(--mut);margin:2px 0 12px}
+  .acc-note p{margin:0 0 8px}
+  .acc-note .btn{display:none !important}
+  .dev-me{background:none;color:var(--dim);padding:0;font-weight:400;font-size:12px}
+  .dev-edit{width:auto;height:auto;background:none;color:var(--acc-on);font-size:13px;border-radius:0;padding:0 0 0 4px}
+  .card-head .card-title .ic-box{display:none}
+  .card-head .card-title{font-size:19px;font-weight:700}
   </style>
 
   <!-- ── Верх: WAN + WiFi (главная страница) ── -->
   <div id="mainCards">
-    <div class="hero">
-      <div class="hero-badge ${HERO_CLASS}"><svg class="ic"><use href="#i-shield"/></svg></div>
+    <div class="hero ${HERO_CLASS}">
       <div class="hero-title">${HERO_TITLE}</div>
-      <div class="hero-sub">${HERO_SUB}</div>
+      <div class="hero-sub" id="hero-sub">${HERO_SUB}</div>
     </div>
 
-    <div class="g-label">Сейчас<button class="help-btn" type="button" onclick="helpShow('status')" aria-label="Что это">?</button></div>
+    <div class="g-label">Сейчас</div>
     <div class="group">
       <button class="g-row" type="button" onclick="helpShow('inet')"><span class="st-dot ${WAN_DOT_CLASS}"></span><span class="g-name">Интернет</span><span class="g-val">${ST_INET}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('vpn')"><span class="st-dot ${BYPASS_DOT}"></span><span class="g-name">VPN</span><span class="g-val"><span id="bypass-label-card">${ES_VPN_SHORT}</span></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
@@ -3244,13 +3268,12 @@ button.item:active{background:rgba(228,232,237,.05)}
 
     <div class="g-label">Сеть</div>
     <div class="group">
-      <button class="g-row" type="button" onclick="sheetOpen('wifiSheet')"><span class="g-ic"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="g-name">Wi-Fi</span><span class="g-val">${ES_24_SSID}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
-      <button class="g-row" type="button" onclick="sheetOpen('devSheet')"><span class="g-ic"><svg class="ic"><use href="#i-device"/></svg></span><span class="g-name">Устройства</span><span class="g-val" id="dev-count-main"></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="sheetOpen('wifiSheet')"><span class="g-name">Wi-Fi</span><span class="g-val">${ES_24_SSID}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="sheetOpen('devSheet')"><span class="g-name">Устройства</span><span class="g-val" id="dev-count-main"></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
     </div>
 
-    <div class="main-actions">
-      <button class="btn primary" type="button" onclick="menuBlank('${LINK_SUB}')">Продлить подписку</button>
-      <button class="btn secondary" type="button" onclick="advOpenMenu()">Расширенные настройки</button>
+    <div class="group" style="margin-top:22px">
+      <button class="g-row" type="button" onclick="advOpenMenu()"><span class="g-name">Расширенные настройки</span><span class="g-val"></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
     </div>
   </div><!-- /mainCards -->
 
@@ -3270,7 +3293,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="adv-inner">
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="srv">
-          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Сервер VPN<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('server')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Сервер VPN</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-srv" style="display:none">
@@ -3286,7 +3309,6 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div id="ping-status" style="font-size:11px;color:var(--dim);text-align:center;margin-top:6px;min-height:16px"></div>
       <div class="card-head" style="margin:12px 0 0">
         <button class="btn secondary" style="flex:1" id="bypassBtn" type="button" onclick="pact('${BYPASS_ACT}')">${BYPASS_BTN}</button>
-        <button class="help-btn" type="button" onclick="helpShow('vpnoff')" aria-label="Что это">?</button>
       </div>
     </div>
           </div>
@@ -3294,7 +3316,7 @@ button.item:active{background:rgba(228,232,237,.05)}
     </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="yt">
-          <span class="acc-title"><svg class="ic"><use href="#i-bolt"/></svg>YouTube и Discord<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('yt')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-bolt"/></svg>YouTube и Discord</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-yt" style="display:none">
@@ -3309,7 +3331,7 @@ button.item:active{background:rgba(228,232,237,.05)}
     </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="wan">
-          <span class="acc-title"><svg class="ic"><use href="#i-globe"/></svg>Подключение к провайдеру<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('wan')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-globe"/></svg>Подключение к провайдеру</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-wan" style="display:none">
@@ -3388,7 +3410,7 @@ button.item:active{background:rgba(228,232,237,.05)}
     </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="guest">
-          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Гостевая сеть и родительский контроль<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('guest')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Гостевая сеть и родительский контроль</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-guest" style="display:none">
@@ -3399,12 +3421,12 @@ button.item:active{background:rgba(228,232,237,.05)}
                       <span class="ir-label">Статус</span>
                       <span id="guest-label-card" class="badge badge-${GUEST_DOT}">${GUEST_LABEL}</span>
                     </div>
-                    <div class="info-hint">ℹ️ Работает без VPN — прямой интернет. Для детей и гостей.</div>
+                    <div class="info-hint">Интернет без VPN, отдельно от ваших устройств. Для детей и гостей.</div>
                     <label>Название гостевой сети</label>
                     <input id="ssid_guest" value="${ES_GUEST_SSID}" placeholder="Titan-Guest">
-                    <label>Пароль (мин. 8 символов, или пусто — открытая)</label>
+                    <label>Пароль (не короче 8 символов; пусто: сеть без пароля)</label>
                     <div class="pw-wrap">
-                      <input id="key_guest" type="password" value="${ES_GUEST_KEY}" placeholder="Без пароля — открытая сеть">
+                      <input id="key_guest" type="password" value="${ES_GUEST_KEY}" placeholder="Без пароля">
                       <button class="pw-eye" type="button" onclick="togglePw('key_guest')"><svg class="ic"><use href="#i-eye"/></svg></button>
                     </div>
                     <div class="row">
@@ -3420,7 +3442,7 @@ button.item:active{background:rgba(228,232,237,.05)}
                     </div>
                   </div>
             <div class="card">
-                    <div class="info-hint">ℹ️ Работает только для гостевой сети. Прямой интернет — без VPN.</div>
+                    <div class="info-hint">Действует только в гостевой сети.</div>
                     <div class="info-row" style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
                       <span class="ir-label"><svg class="ic"><use href="#i-shield"/></svg>Безопасный DNS</span>
                       <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--txt);font-size:12px">
@@ -3463,15 +3485,15 @@ button.item:active{background:rgba(228,232,237,.05)}
 
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="access">
-          <span class="acc-title"><svg class="ic"><use href="#i-lock"/></svg>Доступ к панели управления<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('access')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-lock"/></svg>Доступ к панели управления</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-access" style="display:none">
           <div class="acc-inner">
           <div class="card">
-                  <label>Новый логин — только латинские буквы и цифры, минимум 5 символов</label>
-                  <input id="new_user" value="" autocomplete="off" placeholder="Текущий: ${ES_PU} — введите новый">
-                  <label>Новый пароль — только латинские буквы и цифры, минимум 8 символов</label>
+                  <label>Новый логин (латиница и цифры, не короче 5 символов)</label>
+                  <input id="new_user" value="" autocomplete="off" placeholder="Сейчас: ${ES_PU}">
+                  <label>Новый пароль (латиница и цифры, не короче 8 символов)</label>
                   <div class="pw-wrap">
                     <input id="new_pass" type="password" value="" autocomplete="new-password" placeholder="Введите новый пароль (мин. 8 символов)">
                     <button class="pw-eye" type="button" onclick="togglePw('new_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
@@ -3489,7 +3511,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="update">
-          <span class="acc-title"><svg class="ic"><use href="#i-download"/></svg>Обновление прошивки<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('update')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-download"/></svg>Обновление прошивки</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-update" style="display:none">
@@ -3600,7 +3622,7 @@ button.item:active{background:rgba(228,232,237,.05)}
     </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="stats">
-          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('stats')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик</span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-stats" style="display:none">
@@ -3848,7 +3870,7 @@ function updateSsid24(){
   if(sf&&sf.value){
     if(hasCyrillic(sf.value)){
       sf.style.borderColor='var(--bad)';
-      sf.title='Кириллица не поддерживается — используйте латиницу';
+      sf.title='Только латиница: кириллицу роутер не примет';
     } else {
       sf.style.borderColor='';
       sf.title='';
@@ -3862,7 +3884,7 @@ function updateSsid5(){
   if(sf&&sf.value){
     if(hasCyrillic(sf.value)){
       sf.style.borderColor='var(--bad)';
-      sf.title='Кириллица не поддерживается — используйте латиницу';
+      sf.title='Только латиница: кириллицу роутер не примет';
     } else {
       sf.style.borderColor='';
       sf.title='';
@@ -3977,7 +3999,7 @@ function applyStatus(d){
   }
   var bdesc = g('bypass-desc');
   if(bdesc){
-    var msg = bOn ? '' : 'VPN выключен — некоторые сайты могут быть недоступны.';
+    var msg = bOn ? '' : 'VPN выключен, заблокированные сайты не открываются.';
     bdesc.textContent = msg;
     bdesc.style.display = msg ? 'flex' : 'none';
   }
@@ -4002,7 +4024,7 @@ function applyStatus(d){
   var warn = g('wan-warn');
   if(warn){
     if(!wip){
-      warn.innerHTML = '⚠️ Нет WAN IP — проверьте кабель или тип подключения. Для PPPoE IP может быть на интерфейсе <b>ppp0</b>.';
+      warn.innerHTML = 'Нет адреса от провайдера. Проверьте кабель или тип подключения. Для PPPoE IP может быть на интерфейсе <b>ppp0</b>.';
       warn.style.display = 'block';
     } else if(!d.inet){
       warn.innerHTML = '⚠️ IP получен (<b>' + wip + '</b>), но интернет недоступен. Проверьте шлюз, DNS или данные PPPoE/L2TP.';
@@ -4071,6 +4093,10 @@ function fetchDevices(){
       var cntA=devs.filter(function(x){return x.active;}).length;
       if(cnt)cnt.textContent=cntA+' в сети';
       var cm=g('dev-count-main'); if(cm) cm.textContent=String(cntA);
+      var hs=g('hero-sub'); if(hs && hs.getAttribute('data-n') !== '1' && document.querySelector('.hero.ok')){
+        hs.setAttribute('data-n','1');
+        hs.textContent = devWord(cntA) + (hs.textContent ? ', ' + hs.textContent.charAt(0).toLowerCase() + hs.textContent.slice(1) : '');
+      }
       if(!devs.length){
         list.innerHTML='<div style="color:var(--dim);font-size:12px;padding:8px 0">Устройства не обнаружены</div>';
         return;
@@ -4092,7 +4118,7 @@ function fetchDevices(){
           +'<div style="flex:1;min-width:0">'
           +'<div class="dev-name" id="dn-'+i+'"><span class="dev-title">'+escHtml(devTitle(dv))+'</span>'
           +(dv.me?'<span class="dev-me">это устройство</span>':'')
-          +'<button class="dev-edit" type="button" onclick="devRename('+i+')" aria-label="Переименовать">✎</button></div>'
+          +'<button class="dev-edit" type="button" onclick="devRename('+i+')">Переименовать</button></div>'
           +'<div style="font-size:11px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
           +'</div></div>'
           +'<select class="dev-mode" data-mac="'+escHtml(dv.mac)+'" data-name="'+escHtml(dv.name)+'" data-cur="'+escHtml(dv.mode||'normal')+'" onchange="devMode(this)">'+opts+'</select>'
@@ -4110,6 +4136,11 @@ function fetchDevices(){
 
 var _devs = {};
 var _devEditing = false;
+function devWord(n){
+  var m10 = n % 10, m100 = n % 100;
+  var w = (m10 === 1 && m100 !== 11) ? 'устройство' : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? 'устройства' : 'устройств';
+  return n + ' ' + w + ' в сети';
+}
 function devTitle(dv){
   if(dv.label) return dv.label;
   if(dv.name && dv.name !== 'Unknown' && dv.name !== '*') return dv.name;
@@ -4119,7 +4150,7 @@ function devRename(i){
   var dv = _devs[i], box = g('dn-'+i); if(!dv || !box) return;
   _devEditing = true;
   box.innerHTML = '<input class="dev-input" id="dn-in-'+i+'" maxlength="24" placeholder="Например: Телевизор" value="'+escHtml(dv.label||'')+'">'
-    + '<button class="dev-edit" type="button" onclick="devRenameSave('+i+')" aria-label="Сохранить">✓</button>';
+    + '<button class="dev-edit" type="button" onclick="devRenameSave('+i+')">Сохранить</button>';
   var inp = g('dn-in-'+i); if(inp){ inp.focus(); inp.onkeydown = function(e){ if(e.key === 'Enter') devRenameSave(i); }; }
 }
 function devRenameSave(i){
@@ -4264,7 +4295,7 @@ function otaPoll(){
 function otaRebooting(){
   otaBusy(true);
   var h = g('ota-hint');
-  if(h) h.textContent = '⏳ Роутер прошивается и перезагружается. Не выключайте питание — страница обновится сама.';
+  if(h) h.textContent = 'Роутер прошивается и перезагружается. Не выключайте питание, страница обновится сама.';
   (function again(){
     fetch(location.href.split('/cgi-bin')[0] + '/', {mode:'no-cors', cache:'no-store'})
       .then(function(){ location.href = '/'; })
@@ -4557,21 +4588,21 @@ function wizFinish(skip){
 
 // ── "?" help ─────────────────────────────────────────────────
 var HELP = {
-  status: ['Состояние', '<p>Здесь видно, всё ли работает.</p><p><b>Зелёная точка</b> — всё в порядке. <b>Жёлтая</b> — роутер сейчас что-то проверяет, ждать ничего не нужно. <b>Красная</b> — нужна ваша помощь: нажмите «?» в этой строке, там написано, что делать.</p>'],
-  inet: ['Интернет', '<p>Интернет приходит от провайдера по кабелю, вставленному в порт <b>WAN</b> роутера. Обычно всё настраивается само.</p><p>Если интернета нет: проверьте кабель и перезагрузите роутер. Если провайдер выдал логин и пароль, введите их в разделе <b>Расширенные настройки → Подключение к провайдеру</b>.</p>'],
-  vpn: ['VPN', '<p>Роутер сам решает, как открыть каждый сайт. Сайты, заблокированные в России, идут через VPN-сервер, остальные — напрямую, на полной скорости.</p><p>Это работает для всех устройств в вашей сети Wi-Fi: на телефоны и компьютеры ничего устанавливать не нужно. Если на устройстве включён свой VPN, его лучше выключить.</p>'],
-  server: ['Сервер VPN', '<p>В режиме <b>«Авто»</b> роутер сам выбирает самый быстрый сервер и переходит на другой, если этот перестал отвечать. Это лучший вариант почти всегда.</p><p>Выбирать страну вручную стоит, только если какому-то сайту нужна определённая страна. Кнопка <b>«Проверить»</b> показывает, какие серверы сейчас отвечают и как быстро.</p>'],
-  yt: ['YouTube и Discord', '<p>Провайдеры в России замедляют YouTube и Discord. Роутер сам подбирает способ обойти замедление и пускает их напрямую — так быстрее и стабильнее.</p><p>Если обход перестал работать, сервис через несколько минут сам переходит на VPN, а роутер в фоне ищет новый способ. <b>«Найти обход заново»</b> запускает поиск сразу, он занимает до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
-  sub: ['Подписка', '<p>Подписка даёт доступ к VPN, а также к YouTube и Discord. Продлить её можно в Telegram-боте по кнопке <b>«Продлить подписку»</b>.</p><p>После оплаты роутер включится сам в течение нескольких минут, перезагружать ничего не нужно. Обычный интернет работает и без подписки.</p>'],
-  wifi: ['Wi-Fi', '<p>Название и пароль вашей домашней сети. Сеть работает сразу на двух частотах: 2,4 ГГц бьёт дальше, 5 ГГц быстрее, устройство выбирает подходящую само.</p><p>Название пишется латиницей. После сохранения Wi-Fi перезапустится, и устройства нужно будет подключить заново с новым паролем.</p><p>Отдельная сеть для 5 ГГц нужна редко — например, если старое устройство не может подключиться к общей.</p>'],
-  panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера от посторонних. Логин остаётся прежним (обычно <b>admin</b>).</p><p>Если забудете пароль, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским, а логин и пароль станут admin / admin.</p>'],
-  vpnoff: ['Выключить VPN', '<p>Выключает VPN для всей сети: заблокированные сайты перестанут открываться, а YouTube и Discord останутся без обхода замедления.</p><p>Нужно редко — например, если какой-то сайт или игра работает только без VPN. Включить обратно можно этой же кнопкой.</p>'],
-  wan: ['Подключение к провайдеру', '<p>Почти всегда подходит <b>DHCP (автоматически)</b>.</p><p><b>PPPoE</b>, <b>L2TP</b> или <b>PPTP</b> выбирают, если в договоре с провайдером указаны логин и пароль. <b>Статический IP</b> — если провайдер выдал постоянный адрес.</p><p>Не уверены — оставьте DHCP или уточните у провайдера.</p>'],
-  guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней идёт напрямую, без VPN, а к вашим устройствам из неё доступа нет.</p>'],
-  access: ['Доступ к панели', '<p>Здесь меняются логин и пароль от этой страницы. Если забудете их, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским.</p>'],
-  update: ['Обновление прошивки', '<p>Отсюда устанавливается новая версия прошивки роутера. Настройки, Wi-Fi и подписка при обновлении сохраняются.</p><p>Обновление занимает несколько минут. В это время не выключайте роутер из розетки.</p>'],
-  devices: ['Устройства', '<p>Здесь видны устройства, подключённые к роутеру, и для каждого можно выбрать режим.</p><p><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем.</p><p><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает. Чаще всего это телевизоры Samsung (Tizen) и LG (webOS): если YouTube на телевизоре грузится медленно или не грузится, выберите для него этот режим и перезапустите приложение.</p><p><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan. Пригодится для рабочего компьютера, банковских приложений или игровой приставки.</p><p>Многие телефоны не сообщают своё имя — они подписаны «Без имени». Нажмите ✎ рядом с названием и подпишите устройство сами, например «Телевизор». Устройство, с которого вы смотрите эту страницу, отмечено «это устройство».</p><p>Если устройства нет в списке, включите его и подключите к Wi-Fi роутера.</p>'],
-  stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения и сколько сейчас открыто соединений. Подключённые устройства показаны на главной странице.</p>']
+  status: ['Сейчас', '<p>Красная точка у строки значит, что нужна ваша помощь, жёлтая: роутер сейчас что-то проверяет. Если точек нет, всё в порядке. Нажмите на строку, чтобы узнать подробнее.</p>'],
+  inet: ['Интернет', '<p>Интернет приходит по кабелю провайдера, вставленному в порт WAN.</p><p>Если его нет, проверьте кабель и перезагрузите роутер. Если провайдер выдал логин и пароль, введите их в расширенных настройках, раздел «Подключение к провайдеру».</p>'],
+  vpn: ['VPN', '<p>Сайты, заблокированные в России, роутер открывает через VPN-сервер, остальные напрямую. Так работают все устройства в сети, ставить VPN на телефон не нужно.</p><p>Если на устройстве включён свой VPN, выключите его.</p>'],
+  server: ['Сервер VPN', '<p>«Авто» сам выбирает самый быстрый сервер и меняет его, если тот перестал отвечать. Страну вручную стоит выбирать, только если сайту нужна определённая страна.</p><p>«Проверить» показывает, какие серверы отвечают и как быстро. «Отключить VPN» выключает его для всей сети.</p>'],
+  yt: ['YouTube и Discord', '<p>Провайдеры замедляют YouTube и Discord. Роутер подбирает способ обойти замедление и пускает их напрямую, без VPN.</p><p>Если способ перестал работать, сервис через несколько минут сам уходит в VPN, а роутер ищет новый. «Найти обход заново» запускает поиск сразу, он идёт до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
+  sub: ['Подписка', '<p>Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё.</p><p>Продлить её можно в Telegram-боте. После оплаты роутер включится сам в течение нескольких минут.</p><p><a class="btn primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Открыть бота</a></p>'],
+  wifi: ['Wi-Fi', '<p>Одна сеть работает на 2,4 и 5 ГГц, устройство само выбирает частоту. Название пишется латиницей.</p><p>После сохранения Wi-Fi перезапустится, устройства нужно будет подключить заново. Отдельная сеть для 5 ГГц нужна, только если старое устройство не подключается.</p>'],
+  panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера. Логин остаётся admin.</p><p>Если забудете пароль, держите кнопку Reset на роутере дольше 3 секунд: настройки вернутся к заводским, логин и пароль станут admin / admin.</p>'],
+  vpnoff: ['Выключить VPN', '<p>VPN выключится для всей сети: заблокированные сайты перестанут открываться, YouTube и Discord останутся без обхода. Включить обратно можно этой же кнопкой.</p>'],
+  wan: ['Подключение к провайдеру', '<p>Почти всегда подходит DHCP. PPPoE, L2TP или PPTP выбирают, если в договоре указаны логин и пароль, статический IP: если провайдер выдал постоянный адрес.</p>'],
+  guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней без VPN, к вашим устройствам доступа нет.</p>'],
+  access: ['Доступ к панели', '<p>Логин и пароль от этой страницы. Если забудете их, держите кнопку Reset на роутере дольше 3 секунд.</p>'],
+  update: ['Обновление прошивки', '<p>Настройки, Wi-Fi и подписка при обновлении сохраняются. Обновление идёт несколько минут, роутер в это время не выключайте.</p>'],
+  stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения.</p>'],
+  devices: ['Устройства', '<p>«Как обычно» подходит почти всем. «YouTube и Discord через VPN» нужен там, где обход не помогает: чаще всего это телевизоры Samsung и LG. «Без VPN»: рабочий компьютер, банк, приставка.</p><p>Телефоны часто не сообщают имя. Нажмите «Переименовать» и подпишите устройство сами.</p>']
 };
 function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); }
 function sheetClose(id){ var e = g(id); if(e) e.classList.remove('on'); _devEditing = false; }
@@ -4582,6 +4613,18 @@ function helpShow(k){
   g('helpSheet').classList.add('on');
 }
 function helpClose(){ g('helpSheet').classList.remove('on'); }
+
+// Advanced sections carry their explanation as the first line.
+function accNotes(){
+  var map = {srv:'server', yt:'yt', wan:'wan', guest:'guest', access:'access', update:'update', stats:'stats'};
+  Object.keys(map).forEach(function(id){
+    var body = g('acc-' + id), h = HELP[map[id]];
+    if(!body || !h || body.querySelector('.acc-note')) return;
+    var inner = body.querySelector('.acc-inner') || body;
+    var d = document.createElement('div'); d.className = 'acc-note'; d.innerHTML = h[1];
+    inner.insertBefore(d, inner.firstChild);
+  });
+}
 
 // ── Wi-Fi: one network or a separate 5 GHz one ──────────────
 var ATL_WIFI5_SEP = '${WIFI5_SEPARATE}';
@@ -4634,13 +4677,9 @@ window.addEventListener('load', function(){
   }
   updateWanFields();
   // Stagger card animations
-  var cards = document.querySelectorAll('.card');
-  for(var i=0;i<cards.length;i++){
-    cards[i].style.opacity = '0';
-    cards[i].style.animation = 'fadeUp .35s ' + (0.05 + i*0.035) + 's ease both';
-    cards[i].style.animationFillMode = 'both';
-  }
+  // Cards appear as they are: no staggered fade-in.
   initSsidFields();
+  accNotes();
   if(ATL_WIFI5_SEP === '1') wifi5Toggle(true);
   if(ATL_SETUP_DONE !== '1'){ var _fi = g('frInet'); if(_fi && _fi.classList.contains('bad')) frPppToggle(); }
   // Статус обновления отрисован сервером в data-атрибутах — расшифровываем
