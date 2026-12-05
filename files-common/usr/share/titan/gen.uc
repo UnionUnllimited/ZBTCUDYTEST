@@ -585,9 +585,11 @@ if (policy.block_quic !== false)
 push(rules, { protocol: [ 'bittorrent' ], outboundTag: 'direct' });
 if (length(direct_list))
 	push(rules, { domain: direct_list, outboundTag: 'direct' });
+let svc_all = sort(keys(svc_sets.youtube));
+for (let d in sort(keys(svc_sets.discord)))
+	push(svc_all, d);
 push(rules,
-	{ inboundTag: [ 'tproxy-vpn' ],
-	  domain: sort(keys(svc_sets.youtube)).concat(sort(keys(svc_sets.discord))), balancerTag: 'auto' },
+	{ inboundTag: [ 'tproxy-vpn' ], domain: svc_all, balancerTag: 'auto' },
 	{ ruleTag: 'yt', domain: sort(keys(svc_sets.youtube)), balancerTag: 'yt' },
 	{ ruleTag: 'dc', domain: sort(keys(svc_sets.discord)), balancerTag: 'dc' },
 	{ network: 'tcp,udp', balancerTag: 'auto' }
