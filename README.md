@@ -66,6 +66,14 @@ observatory), проверяет его `xray run -test` и только пот�
   практике, сутки не используется; три переключения за 6 часов —
   сервис остаётся в VPN до планового поиска (раз в 6 часов).
 - Голос Discord (UDP) всегда идёт через VPN.
+- YouTube проверяется так, как им пользуется приложение: страница
+  youtube.com, API приложения (youtubei.googleapis.com) и настоящее видео
+  с серверов googlevideo. Для видео ищется своя стратегия (отдельный
+  профиль nfqws на googlevideo.com), для остального — своя. Если видео
+  напрямую не идёт, YouTube остаётся в VPN.
+- Наборы стратегий для YouTube и googlevideo частично взяты из
+  [Zapret Manager](https://github.com/StressOzz/Zapret-Manager)
+  (StressOzz, Apache-2.0).
 
 ### Команды
 

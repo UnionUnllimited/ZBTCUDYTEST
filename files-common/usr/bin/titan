@@ -637,30 +637,38 @@ svc_ips() { # host
 # "video" in the policy the test pulls real video bytes. A player request
 # for a known clip gives a stream URL bound to our address (kept for an
 # hour); test_bytes of it must arrive within test_time.
-yt_video_url() { # n -> URL; 0 ok, 1 YouTube unreachable, 2 no URL in its answer
-	local _f _cnt _k _ip
-	_f="$RUN/ytv.url"
-	if [ -s "$_f" ] && [ -z "$(find "$_f" -mmin +60 2>/dev/null)" ]; then
-		cat "$_f"; return 0
-	fi
-	_cnt=$(svc_ips www.youtube.com | wc -l)
+# The player request goes where the app sends it (youtubei.googleapis.com,
+# not youtube.com): the app needs that host as much as the video, and DPI
+# may treat it apart. A good answer also refreshes the cached stream URL.
+yt_player() { # n -> 0 when the API answered
+	local _api _cnt _k _ip _u
+	_api="$(pq '@.services.youtube.video.api_host')"; [ -n "$_api" ] || _api=youtubei.googleapis.com
+	_cnt=$(svc_ips "$_api" | wc -l)
 	[ "$_cnt" -gt 0 ] || return 1
 	_k=$(( ( ${1:-0} % _cnt ) + 1 ))
-	_ip="$(svc_ips www.youtube.com | sed -n "${_k}p")"
+	_ip="$(svc_ips "$_api" | sed -n "${_k}p")"
 	rm -f "$RUN/ytv.json"
 	curl -s -m 8 --connect-timeout 4 --local-port $TEST_PORTS \
-		--resolve "www.youtube.com:443:$_ip" -A "$(pq '@.services.youtube.video.ua')" \
+		--resolve "$_api:443:$_ip" -A "$(pq '@.services.youtube.video.ua')" \
 		-H 'Content-Type: application/json' \
 		-d "{\"videoId\":\"$(pq '@.services.youtube.video.id')\",\"context\":{\"client\":$(pq '@.services.youtube.video.client')}}" \
-		-o "$RUN/ytv.json" 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false' 2>/dev/null
+		-o "$RUN/ytv.json" "https://$_api/youtubei/v1/player?prettyPrint=false" 2>/dev/null
 	jsonfilter -i "$RUN/ytv.json" -e '@.playabilityStatus.status' >/dev/null 2>&1 || return 1
-	jsonfilter -i "$RUN/ytv.json" -e '@.streamingData.adaptiveFormats[*].url' 2>/dev/null \
-		| head -n 1 > "$_f.tmp"
-	if [ -s "$_f.tmp" ]; then
-		mv "$_f.tmp" "$_f"; cat "$_f"; return 0
+	_u="$(jsonfilter -i "$RUN/ytv.json" -e '@.streamingData.adaptiveFormats[*].url' 2>/dev/null | head -n 1)"
+	[ -n "$_u" ] && echo "$_u" > "$RUN/ytv.url"
+	return 0
+}
+
+# A stream URL of a known clip, bound to our address, kept for an hour.
+yt_video_url() { # n -> URL; 0 ok, 1 YouTube unreachable, 2 no URL in its answer
+	local _f
+	_f="$RUN/ytv.url"
+	if [ ! -s "$_f" ] || [ -n "$(find "$_f" -mmin +60 2>/dev/null)" ]; then
+		rm -f "$_f"
+		yt_player "${1:-0}" || return 1
+		[ -s "$_f" ] || return 2
 	fi
-	rm -f "$_f.tmp"
-	return 2
+	cat "$_f"
 }
 
 # Video test. A stream URL names its cache and, in "mn", the caches the
@@ -725,17 +733,21 @@ svc_test_page() { # svc n
 
 has_video() { [ -n "$(pq "@.services.$1.video.id")" ]; }
 
-# What a try checks: TEST_KIND=page or video during a search, both for
-# the health check. Video that cannot be tested (the player API stopped
+# What a try checks: TEST_KIND=page (the site and the app API) or video
+# during a search, everything for the health check. Video that cannot be tested (the player API stopped
 # giving URLs) does not fail the service: the page decides as before.
 svc_test() { # svc [n]
 	local _r
 	case "${TEST_KIND:-all}" in
-	page) svc_test_page "$1" "${2:-0}" ;;
+	page)
+		svc_test_page "$1" "${2:-0}" || return 1
+		has_video "$1" || return 0
+		yt_player "${2:-0}" ;;
 	video) svc_test_video "$1" "${2:-0}" ;;
 	*)
 		svc_test_page "$1" "${2:-0}" || return 1
 		has_video "$1" || return 0
+		yt_player "${2:-0}" || return 1
 		svc_test_video "$1" "${2:-0}"; _r=$?
 		[ $_r -eq 2 ] && return 0
 		return $_r ;;
@@ -843,7 +855,9 @@ cmd_search() { # svc
 		fi
 	fi
 	# The last working strategy goes first, then the policy list.
-	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.strategies[*]'; } | awk '!seen[$0]++' > "$RUN/strategies.$_s"
+	# A service may bring its own list (tried first), then the common one.
+	{ [ -n "$_prev" ] && echo "$_prev"; pq "@.services.$_s.strategies[*]"; pq '@.strategies[*]'; } \
+		| awk '!seen[$0]++' > "$RUN/strategies.$_s"
 	_n=0
 	while [ "$_plain" = 0 ] && IFS= read -r _st; do
 		[ -n "$_st" ] || continue
