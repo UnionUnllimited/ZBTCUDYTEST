@@ -333,7 +333,7 @@ pw_node_label(){
   node="$1"
   [ -n "$node" ] || return 0
   if [ "$node" = "auto" ]; then
-    printf "%s" "Авто (балансер)"
+    printf "%s" "Авто — самый быстрый"
     return 0
   fi
   label="$(jsonfilter -i "$TITAN_NODES" -e "@[@.tag='$node'].name" 2>/dev/null || true)"
@@ -1818,7 +1818,7 @@ REBOOTPAGE
     uci -q set titan.main.discord='auto'
     uci -q commit titan
     ( setsid sh -c '/usr/bin/titan search youtube; /usr/bin/titan search discord' </dev/null >/dev/null 2>&1 & )
-    redir "Ищем рабочий обход для YouTube и Discord. Это займёт до 3 минут, на это время они работают через VPN." "" ""
+    redir "Ищем рабочий обход для YouTube и Discord. Это займёт до 5 минут, на это время они работают через VPN." "" ""
     ;;
   ota_check)
     ota_ready || redir "" "Обновление не настроено: адрес манифеста пуст."
@@ -1960,12 +1960,12 @@ svc_text(){
   _st="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.state" 2>/dev/null)"
   _md="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.mode" 2>/dev/null)"
   _sr="$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.searching" 2>/dev/null)"
-  if [ "$SUB_UNPAID" = "1" ]; then printf '%s' "недоступно — подписка не оплачена"
-  elif [ "$_sr" = "true" ]; then printf '%s' "ищем обход…"
-  elif [ "$_md" = "vpn" ]; then printf '%s' "через VPN"
-  elif [ "$_st" = "direct" ] && [ "$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.bypass" 2>/dev/null)" = "true" ]; then printf '%s' "напрямую, обход"
-  elif [ "$_st" = "direct" ]; then printf '%s' "напрямую"
-  else printf '%s' "через VPN"
+  if [ "$SUB_UNPAID" = "1" ]; then printf '%s' "Недоступен: подписка не оплачена"
+  elif [ "$_sr" = "true" ]; then printf '%s' "Ищем обход…"
+  elif [ "$_md" = "vpn" ]; then printf '%s' "Через VPN"
+  elif [ "$_st" = "direct" ] && [ "$(printf '%s' "$TITAN_STATUS" | jsonfilter -e "@.services.$1.bypass" 2>/dev/null)" = "true" ]; then printf '%s' "Напрямую, с обходом"
+  elif [ "$_st" = "direct" ]; then printf '%s' "Напрямую"
+  else printf '%s' "Через VPN"
   fi
 }
 YT_TXT="$(svc_text youtube)"
@@ -2077,8 +2077,8 @@ if pw_exists; then
     echo "$PW_TMP" | while IFS="$(printf '\t')" read -r sec rem; do
       [ -n "${sec:-}" ] || continue; [ -n "${rem:-}" ] || rem="$sec"
       label="$rem"
-      case "$label" in TitanSwitch|TITANSWITCH|titanswitch) label="Авто (балансер)" ;; esac
-      case "$sec" in *TitanSwitch*|*TITANSWITCH*|*titanswitch*) label="Авто (балансер)" ;; esac
+      case "$label" in TitanSwitch|TITANSWITCH|titanswitch) label="Авто — самый быстрый" ;; esac
+      case "$sec" in *TitanSwitch*|*TITANSWITCH*|*titanswitch*) label="Авто — самый быстрый" ;; esac
       label="$(normalize_server_label "$label")"
       ES_SEC="$(he "$sec")"; ES_REM="$(he "$label")"
       if [ "$PW_CURRENT" = "$sec" ]; then
@@ -2145,6 +2145,7 @@ ES_SYS_WAN_L3="$(he "$SYS_WAN_L3")"
 
 # ── Values for the status card and the first-run screen ──
 ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
+ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
 ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
 WIFI5_SEPARATE="0"
 { [ "$CUR_5_SSID" != "$CUR_24_SSID" ] || [ "$CUR_5_KEY" != "$CUR_24_KEY" ]; } && WIFI5_SEPARATE="1"
@@ -2157,8 +2158,8 @@ else
 fi
 svc_dot(){
   case "$1" in
-    недоступно*) echo bad ;;
-    ищем*) echo warn ;;
+    Недоступен*) echo bad ;;
+    Ищем*) echo warn ;;
     *) echo ok ;;
   esac
 }
@@ -2876,7 +2877,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="wiz-actions">
         <button class="btn primary" type="button" onclick="frSave()">Сохранить</button>
       </div>
-      <div class="fr-note">После сохранения Wi-Fi перезапустится: подключитесь к сети с новым названием и паролем. Страница роутера: <b>titan.lan</b></div>
+      <div class="fr-note">После сохранения Wi-Fi перезапустится: подключитесь к сети с новым названием и паролем. Эта страница: <b>${ES_LAN_IP}</b> или <b>http://titan.lan</b></div>
       <button class="wiz-skip" type="button" onclick="wizFinish(true)">Пропустить, настрою позже</button>
     </div>
   </div>
@@ -3152,7 +3153,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         <div class="acc-body" id="acc-wan" style="display:none">
           <div class="acc-inner">
     <div class="card">
-            <div class="card-head"><div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-globe"/></svg></span>Подключение к провайдеру</div><button class="help-btn" type="button" onclick="helpShow('wan')" aria-label="Что это">?</button></div>
+            
             <div class="info-row">
               <span class="ir-label">Тип подключения</span>
               <span class="ir-value"><span class="badge badge-ok">${ES_WAN}</span></span>
