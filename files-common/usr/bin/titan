@@ -17,7 +17,7 @@
 #    titan watch                      cron health check (every 2 min)
 #    titan post-start                 run by procd after xray starts
 #    titan net-up | net-down | net-check   nftables + policy routing
-#    titan device list | set <mac> <normal|ytvpn|novpn> [name]
+#    titan device list | set <mac> <normal|ytvpn|novpn> [name] | name <mac> [label]
 # ═══════════════════════════════════════════════════════════════════
 
 set -u
@@ -466,16 +466,17 @@ devices_sync() {
 	return 0
 }
 
-cmd_device() { # list | set <mac> <normal|ytvpn|novpn> [name]
+cmd_device() { # list | set <mac> <normal|ytvpn|novpn> [name] | name <mac> [name]
 	local _mac _mode _sec _first
 	case "${1:-list}" in
 	list)
 		printf '['; _first=1
 		for _sec in $(dev_sections); do
 			[ $_first = 1 ] || printf ','; _first=0
-			printf '{"mac":"%s","mode":"%s","name":"%s","ip":"%s"}' \
+			printf '{"mac":"%s","mode":"%s","name":"%s","label":"%s","ip":"%s"}' \
 				"$(uci -q get "titan.$_sec.mac")" "$(uci -q get "titan.$_sec.mode")" \
-				"$(uci -q get "titan.$_sec.name" | tr -d '"\\')" "$(dev_ip "$(uci -q get "titan.$_sec.mac")")"
+				"$(uci -q get "titan.$_sec.name" | tr -d '"\\')" "$(uci -q get "titan.$_sec.label" | tr -d '"\\')" \
+				"$(dev_ip "$(uci -q get "titan.$_sec.mac")")"
 		done
 		printf ']\n' ;;
 	set)
@@ -483,7 +484,8 @@ cmd_device() { # list | set <mac> <normal|ytvpn|novpn> [name]
 		echo "$_mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { echo "bad mac"; return 1; }
 		case "$_mode" in normal|ytvpn|novpn) ;; *) echo "bad mode"; return 1 ;; esac
 		_sec="dev_$(echo "$_mac" | tr -d ':')"
-		if [ "$_mode" = normal ]; then
+		# A device the user has named keeps its section in the usual mode.
+		if [ "$_mode" = normal ] && [ -z "$(uci -q get "titan.$_sec.label")" ]; then
 			uci -q delete "titan.$_sec"
 		else
 			uci -q set "titan.$_sec=device"
@@ -494,8 +496,23 @@ cmd_device() { # list | set <mac> <normal|ytvpn|novpn> [name]
 		uci -q commit titan
 		devices_sync
 		log "device $_mac: $_mode" ;;
+	name)
+		# The user's own label for a device ("TV in the kitchen"); empty clears it.
+		_mac="$(echo "${2:-}" | tr 'A-F' 'a-f')"
+		echo "$_mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { echo "bad mac"; return 1; }
+		_sec="dev_$(echo "$_mac" | tr -d ':')"
+		if [ -n "${3:-}" ]; then
+			uci -q set "titan.$_sec=device"
+			uci -q set "titan.$_sec.mac=$_mac"
+			[ -n "$(uci -q get "titan.$_sec.mode")" ] || uci -q set "titan.$_sec.mode=normal"
+			uci -q set "titan.$_sec.label=$3"
+		else
+			uci -q delete "titan.$_sec.label"
+			case "$(uci -q get "titan.$_sec.mode")" in ''|normal) uci -q delete "titan.$_sec" ;; esac
+		fi
+		uci -q commit titan ;;
 	*)
-		echo "usage: titan device list | set <mac> <normal|ytvpn|novpn> [name]"; return 1 ;;
+		echo "usage: titan device list | set <mac> <normal|ytvpn|novpn> [name] | name <mac> [label]"; return 1 ;;
 	esac
 }
 

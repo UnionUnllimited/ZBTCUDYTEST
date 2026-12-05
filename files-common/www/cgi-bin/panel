@@ -1320,8 +1320,11 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
       grep -qi "$ip " /proc/net/arp 2>/dev/null && ACTIVE="true"
       [ "$FIRST" = "1" ] && FIRST=0 || printf ',' >> "$TMP_DEV"
       name="${name:-Unknown}"
-      MODE="$(uci -q get "titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':').mode" || true)"
-      printf '{"ip":"%s","mac":"%s","name":"%s","active":%s,"mode":"%s"}'         "$ip" "$mac" "$name" "$ACTIVE" "${MODE:-normal}" >> "$TMP_DEV"
+      DSEC="titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':')"
+      MODE="$(uci -q get "$DSEC.mode" || true)"
+      LABEL="$(uci -q get "$DSEC.label" | tr -d '"\\' || true)"
+      ME="false"; [ "$ip" = "${REMOTE_ADDR:-}" ] && ME="true"
+      printf '{"ip":"%s","mac":"%s","name":"%s","label":"%s","active":%s,"mode":"%s","me":%s}'         "$ip" "$mac" "$name" "$LABEL" "$ACTIVE" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
     done < /tmp/dhcp.leases
   fi
   # Добавляем из ARP то, чего нет в leases
@@ -1329,8 +1332,11 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
     awk 'NR>1 && $4!="00:00:00:00:00:00" && $3=="0x2" && $6 ~ /^br-/ {print $1,$4}' /proc/net/arp |     while IFS=' ' read -r ip mac; do
       grep -q "$mac" /tmp/dhcp.leases 2>/dev/null && continue
       [ "$FIRST" = "1" ] && FIRST=0 || printf ',' >> "$TMP_DEV"
-      MODE="$(uci -q get "titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':').mode" || true)"
-      printf '{"ip":"%s","mac":"%s","name":"Unknown","active":true,"mode":"%s"}' "$ip" "$mac" "${MODE:-normal}" >> "$TMP_DEV"
+      DSEC="titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':')"
+      MODE="$(uci -q get "$DSEC.mode" || true)"
+      LABEL="$(uci -q get "$DSEC.label" | tr -d '"\\' || true)"
+      ME="false"; [ "$ip" = "${REMOTE_ADDR:-}" ] && ME="true"
+      printf '{"ip":"%s","mac":"%s","name":"Unknown","label":"%s","active":true,"mode":"%s","me":%s}' "$ip" "$mac" "$LABEL" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
     done
   fi
   printf ']}' >> "$TMP_DEV"
@@ -1810,6 +1816,12 @@ REBOOTPAGE
     # config, which takes longer than uhttpd waits for a CGI.
     ( setsid /usr/bin/titan update sub force </dev/null >/dev/null 2>&1 & )
     redir "Обновление запущено в фоне. Займёт 15–60 сек." "" ""
+    ;;
+  device_name)
+    dn_mac="$(printf "%s" "${FORM_mac:-}" | strip_newlines | tr 'A-F' 'a-f')"
+    dn_label="$(printf "%s" "${FORM_label:-}" | strip_newlines | tr -d '"\\<>`$' | head -c 80)"
+    /usr/bin/titan device name "$dn_mac" "$dn_label" >/dev/null 2>&1 || redir "" "Не удалось сохранить название устройства." ""
+    redir "Название сохранено." "" ""
     ;;
   device_mode)
     dm_mac="$(printf "%s" "${FORM_mac:-}" | strip_newlines | tr 'A-F' 'a-f')"
@@ -2685,6 +2697,11 @@ input::placeholder{color:var(--dim)}
 .dev-row + .dev-row::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:rgba(228,232,237,.08)}
 [data-theme="light"] .dev-row + .dev-row::before{background:rgba(14,17,22,.08)}
 .dev-row select{min-height:40px;padding:8px 12px;font-size:15px}
+.dev-name{display:flex;align-items:center;gap:8px;min-width:0}
+.dev-title{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev-me{flex:0 0 auto;font-size:11px;font-weight:600;color:var(--acc-on);background:var(--acc-dim);padding:2px 8px;border-radius:999px}
+.dev-edit{flex:0 0 auto;border:0;background:var(--s3);color:var(--mut);width:26px;height:26px;border-radius:50%;cursor:pointer;font:inherit;font-size:13px;padding:0}
+.dev-input{min-height:36px !important;padding:6px 10px !important;font-size:16px;flex:1;min-width:0}
 /* First-run screen */
 .fr-how{display:flex;flex-direction:column;gap:10px;background:var(--s2);border-radius:var(--rs);padding:14px}
 .fr-item{display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:var(--mut)}
@@ -3829,7 +3846,7 @@ function fmtBytes(b){
   return (b/1073741824).toFixed(2)+' ГБ';
 }
 function escHtml(s){
-  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 // ── Traffic stats ─────────────────────────────────────────────
@@ -3849,7 +3866,7 @@ function fetchStats(){
 function fetchDevices(){
   // Do not redraw the list under an open mode picker.
   var _ae = document.activeElement;
-  if(_ae && _ae.classList && _ae.classList.contains('dev-mode')) return;
+  if(_devEditing || (_ae && _ae.classList && _ae.classList.contains('dev-mode'))) return;
   fetch('/cgi-bin/panel?action=api_devices',{credentials:'include'})
     .then(function(r){return r.json();})
     .then(function(d){
@@ -3865,18 +3882,22 @@ function fetchDevices(){
       }
       var html='';
       var MODES=[['normal','Как обычно'],['ytvpn','YouTube и Discord через VPN'],['novpn','Без VPN']];
+      _devs={};
       for(var i=0;i<devs.length;i++){
         var dv=devs[i];
-        if(!dv.active && (dv.mode||'normal')==='normal') continue;
+        if(!dv.active && (dv.mode||'normal')==='normal' && !dv.label) continue;
         var dot='<span class="st-dot '+(dv.active?'ok':'')+'"></span>';
         var opts='';
         for(var j=0;j<MODES.length;j++){
           opts+='<option value="'+MODES[j][0]+'"'+((dv.mode||'normal')===MODES[j][0]?' selected':'')+'>'+MODES[j][1]+'</option>';
         }
+        _devs[i]=dv;
         html+='<div class="dev-row">'
           +'<div style="display:flex;align-items:center;gap:10px">'+dot
           +'<div style="flex:1;min-width:0">'
-          +'<div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml((dv.name==='Unknown'||dv.name==='*'||!dv.name)?'Без имени':dv.name)+'</div>'
+          +'<div class="dev-name" id="dn-'+i+'"><span class="dev-title">'+escHtml(devTitle(dv))+'</span>'
+          +(dv.me?'<span class="dev-me">это устройство</span>':'')
+          +'<button class="dev-edit" type="button" onclick="devRename('+i+')" aria-label="Переименовать">✎</button></div>'
           +'<div style="font-size:11px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
           +'</div></div>'
           +'<select class="dev-mode" data-mac="'+escHtml(dv.mac)+'" data-name="'+escHtml(dv.name)+'" data-cur="'+escHtml(dv.mode||'normal')+'" onchange="devMode(this)">'+opts+'</select>'
@@ -3892,6 +3913,24 @@ function fetchDevices(){
 
 
 
+var _devs = {};
+var _devEditing = false;
+function devTitle(dv){
+  if(dv.label) return dv.label;
+  if(dv.name && dv.name !== 'Unknown' && dv.name !== '*') return dv.name;
+  return 'Без имени';
+}
+function devRename(i){
+  var dv = _devs[i], box = g('dn-'+i); if(!dv || !box) return;
+  _devEditing = true;
+  box.innerHTML = '<input class="dev-input" id="dn-in-'+i+'" maxlength="24" placeholder="Например: Телевизор" value="'+escHtml(dv.label||'')+'">'
+    + '<button class="dev-edit" type="button" onclick="devRenameSave('+i+')" aria-label="Сохранить">✓</button>';
+  var inp = g('dn-in-'+i); if(inp){ inp.focus(); inp.onkeydown = function(e){ if(e.key === 'Enter') devRenameSave(i); }; }
+}
+function devRenameSave(i){
+  var dv = _devs[i], inp = g('dn-in-'+i); if(!dv || !inp) return;
+  pact('device_name',{mac:dv.mac, label:inp.value.trim()});
+}
 function devMode(sel){
   var m = sel.value, cur = sel.getAttribute('data-cur');
   if(m === cur) return;
@@ -4336,7 +4375,7 @@ var HELP = {
   guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней идёт напрямую, без VPN, а к вашим устройствам из неё доступа нет.</p>'],
   access: ['Доступ к панели', '<p>Здесь меняются логин и пароль от этой страницы. Если забудете их, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским.</p>'],
   update: ['Обновление прошивки', '<p>Отсюда устанавливается новая версия прошивки роутера. Настройки, Wi-Fi и подписка при обновлении сохраняются.</p><p>Обновление занимает несколько минут. В это время не выключайте роутер из розетки.</p>'],
-  devices: ['Устройства', '<p>Здесь видны устройства, подключённые к роутеру, и для каждого можно выбрать режим.</p><p><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем.</p><p><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает. Чаще всего это телевизоры Samsung (Tizen) и LG (webOS): если YouTube на телевизоре грузится медленно или не грузится, выберите для него этот режим и перезапустите приложение.</p><p><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan. Пригодится для рабочего компьютера, банковских приложений или игровой приставки.</p><p>Если устройства нет в списке, включите его и подключите к Wi-Fi роутера.</p>'],
+  devices: ['Устройства', '<p>Здесь видны устройства, подключённые к роутеру, и для каждого можно выбрать режим.</p><p><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем.</p><p><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает. Чаще всего это телевизоры Samsung (Tizen) и LG (webOS): если YouTube на телевизоре грузится медленно или не грузится, выберите для него этот режим и перезапустите приложение.</p><p><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan. Пригодится для рабочего компьютера, банковских приложений или игровой приставки.</p><p>Многие телефоны не сообщают своё имя — они подписаны «Без имени». Нажмите ✎ рядом с названием и подпишите устройство сами, например «Телевизор». Устройство, с которого вы смотрите эту страницу, отмечено «это устройство».</p><p>Если устройства нет в списке, включите его и подключите к Wi-Fi роутера.</p>'],
   stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения и сколько сейчас открыто соединений. Подключённые устройства показаны на главной странице.</p>']
 };
 function helpShow(k){
