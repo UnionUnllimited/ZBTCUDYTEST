@@ -1287,10 +1287,10 @@ function wizSetTheme(t){
   if(bl) bl.style.borderColor=t==='light'?'var(--acc-on)':'var(--b2)';
   if(bd) bd.style.borderColor=t==='dark'?'var(--acc-on)':'var(--b2)';
 }
-function applyTheme(t){document.documentElement.setAttribute('data-theme',t||'dark');var b=document.getElementById('themeBtn');if(b)b.textContent=(t==='dark')?'Светлая':'Тёмная';}
-function toggleTheme(){var c=document.documentElement.getAttribute('data-theme')||'dark';var n=c==='light'?'dark':'light';applyTheme(n);try{localStorage.setItem('atlTheme',n);}catch(e){}}
+function applyTheme(t){document.documentElement.setAttribute('data-theme',t||'light');var b=document.getElementById('themeBtn');if(b)b.textContent=(t==='dark')?'Светлая':'Тёмная';}
+function toggleTheme(){var c=document.documentElement.getAttribute('data-theme')||'light';var n=c==='light'?'dark':'light';applyTheme(n);try{localStorage.setItem('atlTheme',n);}catch(e){}}
 // Без сохранённого выбора — тёмная, как на главной странице панели.
-(function(){try{var t=localStorage.getItem('atlTheme')||'dark';applyTheme(t);}catch(e){applyTheme('dark');}})();
+(function(){try{var t=localStorage.getItem('atlTheme')||'light';applyTheme(t);}catch(e){applyTheme('light');}})();
 </script>
 </body>
 </html>
@@ -2004,16 +2004,10 @@ SUB_EXPIRE_HTML=""
 [ -n "$SUB_EXPIRE_TXT" ] && SUB_EXPIRE_HTML="<br>Подписка оплачена до <b style=\"color:var(--txt)\">${SUB_EXPIRE_TXT}</b>"
 SUB_BANNER=""
 if [ "$SUB_UNPAID" = "1" ]; then
-  SUB_BANNER='<div class="sub-unpaid" style="margin:0 0 12px;padding:16px 18px;border-radius:16px;background:linear-gradient(135deg,#e23a3a,#b81f1f);border:1px solid rgba(255,120,120,.55);box-shadow:0 6px 28px rgba(200,0,0,.28)">
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-      <span><svg class="ic ic-lg"><use href="#i-alert"/></svg></span>
-      <span style="font-size:16px;font-weight:800;color:#fff">Подписка не оплачена</span>
-    </div>
-    <p style="margin:0 0 14px;color:#ffe2e2;line-height:1.55;font-size:13px">Доступ к VPN приостановлен. Чтобы продолжить пользоваться сервисом, оплатите подписку на сайте или через Telegram-бота.</p>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <span style="flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.55);color:#8a1515;font-weight:800;cursor:not-allowed;opacity:.85">💳 Оплатить на сайте — временно недоступно</span>
-      <a href="https://t.me/titan_routers_bot" target="_blank" rel="noopener" style="flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.45);color:#fff;font-weight:800;text-decoration:none">🤖 Оплатить в боте</a>
-    </div>
+  SUB_BANNER='<div class="sub-unpaid">
+    <div class="sub-unpaid-title">Подписка не оплачена</div>
+    <p>VPN, YouTube и Discord приостановлены, обычный интернет работает. После оплаты роутер включится сам в течение нескольких минут.</p>
+    <a class="btn primary" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Оплатить в Telegram-боте</a>
   </div>'
 fi
 
@@ -2204,6 +2198,20 @@ else
   SUB_DOT="ok"; ST_SUB="Активна"
   FR_SUB_TXT="Подписку можно продлить в Telegram-боте — роутер подхватит оплату сам."
 fi
+
+# Hero: one sentence about the whole router, worst news first.
+HERO_CLASS="ok"; HERO_TITLE="Всё работает"; HERO_SUB="Заблокированные сайты, YouTube и Discord открываются"
+[ -n "$SUB_EXPIRE_TXT" ] && HERO_SUB="Подписка оплачена до ${SUB_EXPIRE_TXT}"
+if [ "$WAN_HAS_IP" != "1" ]; then
+  HERO_CLASS="bad"; HERO_TITLE="Нет интернета"; HERO_SUB="Проверьте кабель провайдера в порту WAN"
+elif [ "$SUB_UNPAID" = "1" ]; then
+  HERO_CLASS="bad"; HERO_TITLE="Подписка не оплачена"; HERO_SUB="VPN, YouTube и Discord недоступны"
+elif [ "$BYPASS_DOT" != "ok" ]; then
+  HERO_CLASS="warn"; HERO_TITLE="VPN выключен"; HERO_SUB="Заблокированные сайты не открываются"
+elif [ "$YT_DOT" = "warn" ] || [ "$DC_DOT" = "warn" ]; then
+  HERO_CLASS="warn"; HERO_TITLE="Настраиваем YouTube и Discord"; HERO_SUB="Это займёт несколько минут"
+fi
+ES_VPN_SHORT="$(he "$(printf '%s' "$PW_CURRENT_LABEL" | sed 's/ — самый быстрый//')")"
 
 echo "Content-type: text/html; charset=utf-8"
 echo ""
@@ -2926,6 +2934,64 @@ button.item:active{background:rgba(228,232,237,.05)}
   </div>
 </div>
 
+<!-- ══ Sheets: Wi-Fi and devices ══ -->
+<div class="sheet" id="wifiSheet" onclick="sheetClose('wifiSheet')">
+  <div class="sheet-box" onclick="event.stopPropagation()">
+    <!-- Wi-Fi: one network on both bands unless the user splits them -->
+    <div>
+      <div class="card-head">
+        <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
+        <button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button>
+      </div>
+      <label>Название сети</label>
+      <div class="ssid-row">
+        <span class="ssid-pfx">Titan-</span>
+        <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
+        <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
+      </div>
+      <label>Пароль (не короче 8 символов)</label>
+      <div class="pw-wrap">
+        <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов">
+        <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
+      </div>
+      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Отдельная сеть для 5 ГГц</button>
+      <div id="wifi5Box" style="display:none">
+        <label>Название сети 5 ГГц</label>
+        <div class="ssid-row">
+          <span class="ssid-pfx">Titan-</span>
+          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" oninput="updateSsid5()">
+          <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
+        </div>
+        <label>Пароль 5 ГГц</label>
+        <div class="pw-wrap">
+          <input id="key_5" type="password" value="${ES_5_KEY}" placeholder="Не короче 8 символов">
+          <button class="pw-eye" type="button" onclick="togglePw('key_5')"><svg class="ic"><use href="#i-eye"/></svg></button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn primary" style="flex:1" type="button" onclick="saveWifi()"><svg class="ic"><use href="#i-check"/></svg>Сохранить Wi-Fi</button>
+      </div>
+    </div>
+
+    <button class="btn secondary sheet-close" type="button" onclick="sheetClose('wifiSheet')">Закрыть</button>
+  </div>
+</div>
+<div class="sheet" id="devSheet" onclick="sheetClose('devSheet')">
+  <div class="sheet-box" onclick="event.stopPropagation()">
+  <!-- Devices: per-device VPN mode -->
+  <div id="devCard">
+    <div class="card-head">
+      <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-device"/></svg></span>Устройства</div>
+      <span style="display:flex;align-items:center"><span id="dev-count" style="font-size:12px;color:var(--dim)"></span><button class="help-btn" type="button" onclick="helpShow('devices')" aria-label="Что это">?</button></span>
+    </div>
+    <div id="devList" style="display:grid;gap:0">
+      <div style="color:var(--dim);font-size:13px;padding:8px 0">Загрузка…</div>
+    </div>
+  </div>
+    <button class="btn secondary sheet-close" type="button" onclick="sheetClose('devSheet')">Закрыть</button>
+  </div>
+</div>
+
 <!-- ══ "?" help sheet ══ -->
 <div id="helpSheet" onclick="helpClose()">
   <div class="help-box" onclick="event.stopPropagation()">
@@ -2947,22 +3013,13 @@ button.item:active{background:rgba(228,232,237,.05)}
 <div class="wrap">
   <div class="header">
     <div class="brand">
-      <div class="brand-icon"><img src="/logo.png" width="34" height="34" alt=""></div>
-      <div><h1 id="atlTitle">Titan Router</h1><div class="brand-sub">${ES_NAME}</div></div>
+      <div class="brand-icon"><img src="/logo.png" width="30" height="30" alt=""></div>
+      <div><h1 id="atlTitle">Titan Router</h1>
+        <div class="brand-sub">MAC <span id="deviceid" class="copyid">${ES_MAC}</span>
+          <button class="copybtn" type="button" onclick="copyText('deviceid')" aria-label="Скопировать MAC"><svg class="ic"><use href="#i-copy"/></svg></button>
+          <span id="copied" class="toast"><svg class="ic"><use href="#i-check"/></svg></span></div></div>
     </div>
-    <div class="meta-chips" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center">
-      <div class="mchip mchip-mac">
-        <span style="color:var(--dim);font-size:11px;margin-right:2px">MAC</span>
-        <span id="deviceid" class="copyid">${ES_MAC}</span>
-        <button class="copybtn" type="button" onclick="copyText('deviceid')" aria-label="Скопировать MAC"><svg class="ic"><use href="#i-copy"/></svg></button>
-        <span id="copied" class="toast"><svg class="ic"><use href="#i-check"/></svg></span>
-      </div>
-      <div class="mchip" id="vpn-hdr-chip" onclick="pact('${BYPASS_ACT}')" style="cursor:pointer;gap:6px" title="Нажмите для переключения VPN">
-        <span class="sdot ${BYPASS_DOT}" id="sdot-bypass-hdr"></span>
-        <span style="font-size:11px;font-weight:700">VPN</span>
-        <span style="font-size:11px;color:var(--dim)" id="sv-bypass-hdr">${BYPASS_LABEL}</span>
-      </div>
-    </div>
+    <span id="sv-bypass-hdr" style="display:none">${BYPASS_LABEL}</span><span id="sdot-bypass-hdr" style="display:none"></span>
     <button id="burgerBtn" type="button" onclick="menuToggle()" aria-label="Меню" autocomplete="off"><svg class="ic ic-lg"><use href="#i-menu"/></svg></button>
   </div>
 
@@ -3025,63 +3082,184 @@ button.item:active{background:rgba(228,232,237,.05)}
   [data-theme="light"] .acc-hdr.open{border-bottom-color:rgba(14,17,22,.08)}
   </style>
 
+  <style>
+  /* ══ Clean skin: system font, neutral greys, one accent, no glow ══ */
+  :root,[data-theme="dark"]{
+    --bg:#000000;--s1:#1C1C1E;--s2:#2C2C2E;--s3:#3A3A3C;
+    --b1:rgba(255,255,255,.08);--b2:rgba(255,255,255,.14);
+    --txt:#F2F2F7;--mut:#AEAEB2;--dim:#8E8E93;
+    --acc:#F2F2F7;--on-acc:#000000;--acc-on:#0A84FF;--acc-dim:rgba(10,132,255,.16);
+    --grad:var(--acc);
+    --ok:#30D158;--ok-dim:rgba(48,209,88,.14);
+    --warn:#FF9F0A;--warn-dim:rgba(255,159,10,.14);
+    --bad:#FF453A;--bad-dim:rgba(255,69,58,.14);
+    --line:rgba(255,255,255,.08);
+    --r:22px;--rs:14px;--rx:12px;--pad:18px;
+    --edge:none;
+  }
+  [data-theme="light"]{
+    --bg:#F2F2F7;--s1:#FFFFFF;--s2:#F2F2F7;--s3:#E5E5EA;
+    --b1:rgba(0,0,0,.06);--b2:rgba(0,0,0,.12);
+    --txt:#111113;--mut:#6C6C70;--dim:#8E8E93;
+    --acc:#111113;--on-acc:#FFFFFF;--acc-on:#007AFF;--acc-dim:rgba(0,122,255,.10);
+    --grad:var(--acc);
+    --ok:#34C759;--ok-dim:rgba(52,199,89,.12);
+    --warn:#FF9500;--warn-dim:rgba(255,149,0,.12);
+    --bad:#FF3B30;--bad-dim:rgba(255,59,48,.10);
+    --line:rgba(0,0,0,.07);
+    --edge:0 1px 2px rgba(0,0,0,.03);
+  }
+  body{background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,'Rubik',sans-serif;letter-spacing:-.1px}
+  body::before{display:none !important}
+  .wrap{max-width:560px}
+
+  /* Header: brand and menu, nothing else */
+  .header{position:static;display:flex;justify-content:space-between;align-items:center;background:none !important;box-shadow:none !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;padding:6px 2px 10px;margin-bottom:6px}
+  .brand h1,#atlTitle{font-size:17px;font-weight:700;color:var(--txt) !important;-webkit-text-fill-color:currentColor !important;background:none !important}
+  .brand-sub{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .brand-sub .copybtn{background:none;border:0;color:var(--dim);padding:0;cursor:pointer}
+  #burgerBtn{background:var(--s1) !important;border:0 !important;box-shadow:var(--edge) !important;color:var(--txt) !important;width:40px;height:40px;border-radius:50% !important}
+
+  /* Cards and buttons */
+  .card{background:var(--s1);border-radius:var(--r);box-shadow:var(--edge);border:0}
+  .btn{border-radius:999px !important;font-weight:600;box-shadow:none !important;min-height:48px}
+  .btn.primary{background:var(--acc) !important;color:var(--on-acc) !important}
+  .btn.primary:hover{opacity:.88}
+  .btn.secondary{background:var(--s3) !important;color:var(--txt) !important}
+  [data-theme="light"] .btn.secondary{background:#E9E9EB !important}
+  .btn.danger{background:var(--bad-dim) !important;color:var(--bad) !important}
+  .card-title .ic-box,.ic-box{background:var(--s2) !important;color:var(--txt) !important}
+  .badge{border-radius:999px}
+  .help-btn{background:var(--s2);color:var(--dim);width:22px;height:22px;font-size:12px}
+  input,select{background:var(--s2) !important;border:1px solid transparent !important;border-radius:var(--rx) !important}
+  input:focus,select:focus{border-color:var(--acc-on) !important;background:var(--s1) !important}
+  label{color:var(--mut)}
+
+  /* Main page */
+  .hero{text-align:center;padding:18px 8px 22px}
+  .hero-badge{width:64px;height:64px;border-radius:50%;margin:0 auto 14px;display:flex;align-items:center;justify-content:center}
+  .hero-badge .ic{width:30px;height:30px}
+  .hero-badge.ok{background:var(--ok-dim);color:var(--ok)}
+  .hero-badge.warn{background:var(--warn-dim);color:var(--warn)}
+  .hero-badge.bad{background:var(--bad-dim);color:var(--bad)}
+  .hero-title{font-size:24px;font-weight:700;letter-spacing:-.4px;color:var(--txt)}
+  .hero-sub{font-size:14px;color:var(--mut);margin-top:4px}
+  .g-label{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--dim);margin:18px 6px 8px}
+  .group{background:var(--s1);border-radius:var(--r);box-shadow:var(--edge);overflow:hidden}
+  .g-row{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;background:none;border:0;font:inherit;color:var(--txt);text-align:left;cursor:pointer;position:relative;min-height:52px}
+  .g-row + .g-row::before{content:'';position:absolute;top:0;left:16px;right:0;height:1px;background:var(--line)}
+  .g-row:active{background:var(--s2)}
+  .g-name{flex:0 0 auto;font-size:16px}
+  .g-val{flex:1;text-align:right;color:var(--mut);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .g-chev{flex:0 0 auto;width:16px;height:16px;color:var(--dim);opacity:.6}
+  .g-ic{width:30px;height:30px;border-radius:8px;background:var(--s2);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .g-ic .ic{width:17px;height:17px}
+  .st-dot{width:9px;height:9px}
+  .main-actions{display:flex;flex-direction:column;gap:10px;margin-top:22px}
+  .main-actions .btn{width:100%}
+
+  /* Bottom sheets */
+  .sheet{display:none;position:fixed;inset:0;z-index:650;background:rgba(0,0,0,.35);align-items:flex-end;justify-content:center;padding:10px}
+  .sheet.on{display:flex}
+  @media(min-width:600px){.sheet{align-items:center}}
+  .sheet-box{width:100%;max-width:520px;max-height:88vh;overflow:auto;background:var(--s1);border-radius:26px;padding:20px 18px 14px;animation:fadeUp .22s ease both}
+  .sheet-box .card-head{margin-bottom:6px}
+  .sheet-close{width:100%;margin-top:14px}
+  #helpSheet{background:rgba(0,0,0,.35);backdrop-filter:none;-webkit-backdrop-filter:none}
+  .help-box{border-radius:26px;box-shadow:none}
+
+  /* Advanced page: a list of closed sections */
+  .adv-wrap{background:none !important;box-shadow:none !important;border:0 !important}
+  .adv-hdr{padding:4px 4px 12px !important;background:none !important}
+  .adv-icon{display:none !important}
+  .adv-title{font-size:24px !important;font-weight:700 !important;letter-spacing:-.4px}
+  .adv-sub{font-size:13px !important;color:var(--dim) !important}
+  .adv-inner{padding:0 !important}
+  .acc{background:var(--s1) !important;border-radius:var(--rs) !important;margin-bottom:8px !important;box-shadow:var(--edge)}
+  .acc:hover{background:var(--s1) !important}
+  .acc-hdr{padding:15px 16px !important}
+  .acc-hdr.open{border-bottom:1px solid var(--line) !important}
+  .acc-title{font-size:16px !important;font-weight:500 !important}
+  .acc-title .ic{color:var(--txt) !important}
+  .acc-inner .card{box-shadow:none;padding:6px 0 0;background:none}
+  .back-btn{display:inline-flex;align-items:center;gap:4px;background:none;border:0;color:var(--acc-on);font:inherit;font-size:16px;cursor:pointer;padding:6px 0;margin-bottom:6px}
+  .back-btn .ic{width:18px;height:18px}
+
+  /* Side menu */
+  .nav{background:var(--s1) !important;box-shadow:none !important}
+  .nav a.primary,.nav button.accent{background:none !important;color:var(--txt) !important}
+  .nav-home-btn{background:var(--s2) !important;color:var(--txt) !important}
+
+  /* Messages and the unpaid notice */
+  .msg{background:var(--ok-dim) !important;color:var(--txt) !important;border:0 !important;border-radius:var(--rs) !important}
+  .err{background:var(--bad-dim) !important;color:var(--txt) !important;border:0 !important;border-radius:var(--rs) !important}
+  .sub-unpaid{background:var(--s1);border-radius:var(--r);padding:18px;margin:0 0 6px;box-shadow:var(--edge)}
+  .sub-unpaid-title{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;color:var(--bad);margin-bottom:6px}
+  .sub-unpaid-title::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--bad)}
+  .sub-unpaid p{color:var(--mut);font-size:14px;line-height:1.5;margin:0 0 14px}
+  .sub-unpaid .btn{width:100%;display:flex;align-items:center;justify-content:center;text-decoration:none}
+
+  /* First-run screen */
+  #wizOverlay{background:rgba(0,0,0,.35) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+  .wiz-box{border-radius:26px !important;box-shadow:none !important}
+  .fr-how{background:var(--s2)}
+  .fr-ic{background:var(--s1);color:var(--txt)}
+  .ssid-pfx{background:var(--s3);color:var(--txt)}
+  .link-btn{color:var(--acc-on)}
+  .wiz-skip{color:var(--dim)}
+  </style>
+
   <!-- ── Верх: WAN + WiFi (главная страница) ── -->
   <div id="mainCards">
-  <!-- Status: everything a user needs to know at a glance -->
-  <div class="card" style="margin-bottom:12px">
-    <div class="card-head">
-      <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-router"/></svg></span>Состояние</div>
-      <button class="help-btn" type="button" onclick="helpShow('status')" aria-label="Что это">?</button>
-    </div>
-    <div class="st-row"><span class="st-dot ${WAN_DOT_CLASS}"></span><span class="st-name">Интернет</span><span class="st-val">${ST_INET}</span><button class="help-btn" type="button" onclick="helpShow('inet')" aria-label="Что это">?</button></div>
-    <div class="st-row"><span class="st-dot ${BYPASS_DOT}"></span><span class="st-name">VPN</span><span class="st-val"><span id="bypass-label-card">${BYPASS_LABEL}</span><small>Сервер: ${ES_PW_CURRENT_LABEL}</small></span><button class="help-btn" type="button" onclick="helpShow('vpn')" aria-label="Что это">?</button></div>
-    <div class="st-row"><span class="st-dot ${YT_DOT}"></span><span class="st-name">YouTube</span><span class="st-val">${YT_TXT}</span><button class="help-btn" type="button" onclick="helpShow('yt')" aria-label="Что это">?</button></div>
-    <div class="st-row"><span class="st-dot ${DC_DOT}"></span><span class="st-name">Discord</span><span class="st-val">${DC_TXT}</span><button class="help-btn" type="button" onclick="helpShow('yt')" aria-label="Что это">?</button></div>
-    <div class="st-row"><span class="st-dot ${SUB_DOT}"></span><span class="st-name">Подписка</span><span class="st-val">${ST_SUB}</span><button class="help-btn" type="button" onclick="helpShow('sub')" aria-label="Что это">?</button></div>
-    <div class="info-hint warn" id="bypass-desc"${BYPASS_DESC:+ style="display:flex"}${BYPASS_DESC:- style="display:none"}>${BYPASS_DESC}</div>
-    <div class="row" style="margin-top:12px">
-      <button class="btn primary" style="flex:1" type="button" onclick="menuBlank('${LINK_SUB}')"><svg class="ic"><use href="#i-card"/></svg>Продлить подписку</button>
-      <button class="btn secondary" style="flex:1" type="button" onclick="pact('zapret_search')"><svg class="ic"><use href="#i-search"/></svg>Найти обход заново</button>
-    </div>
-  </div>
-
-  <div class="top-grid">
-    <!-- Wi-Fi: one network on both bands unless the user splits them -->
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
-        <button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button>
-      </div>
-      <label>Название сети</label>
-      <div class="ssid-row">
-        <span class="ssid-pfx">Titan-</span>
-        <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
-        <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
-      </div>
-      <label>Пароль (не короче 8 символов)</label>
-      <div class="pw-wrap">
-        <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов">
-        <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
-      </div>
-      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Отдельная сеть для 5 ГГц</button>
-      <div id="wifi5Box" style="display:none">
-        <label>Название сети 5 ГГц</label>
-        <div class="ssid-row">
-          <span class="ssid-pfx">Titan-</span>
-          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" oninput="updateSsid5()">
-          <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
-        </div>
-        <label>Пароль 5 ГГц</label>
-        <div class="pw-wrap">
-          <input id="key_5" type="password" value="${ES_5_KEY}" placeholder="Не короче 8 символов">
-          <button class="pw-eye" type="button" onclick="togglePw('key_5')"><svg class="ic"><use href="#i-eye"/></svg></button>
-        </div>
-      </div>
-      <div class="row">
-        <button class="btn primary" style="flex:1" type="button" onclick="saveWifi()"><svg class="ic"><use href="#i-check"/></svg>Сохранить Wi-Fi</button>
-      </div>
+    <div class="hero">
+      <div class="hero-badge ${HERO_CLASS}"><svg class="ic"><use href="#i-shield"/></svg></div>
+      <div class="hero-title">${HERO_TITLE}</div>
+      <div class="hero-sub">${HERO_SUB}</div>
     </div>
 
+    <div class="g-label">Сейчас<button class="help-btn" type="button" onclick="helpShow('status')" aria-label="Что это">?</button></div>
+    <div class="group">
+      <button class="g-row" type="button" onclick="helpShow('inet')"><span class="st-dot ${WAN_DOT_CLASS}"></span><span class="g-name">Интернет</span><span class="g-val">${ST_INET}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="helpShow('vpn')"><span class="st-dot ${BYPASS_DOT}"></span><span class="g-name">VPN</span><span class="g-val"><span id="bypass-label-card">${ES_VPN_SHORT}</span></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${YT_DOT}"></span><span class="g-name">YouTube</span><span class="g-val">${YT_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${DC_DOT}"></span><span class="g-name">Discord</span><span class="g-val">${DC_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="helpShow('sub')"><span class="st-dot ${SUB_DOT}"></span><span class="g-name">Подписка</span><span class="g-val">${ST_SUB}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <div class="info-hint warn" id="bypass-desc" style="display:none">${BYPASS_DESC}</div>
+
+    <div class="g-label">Сеть</div>
+    <div class="group">
+      <button class="g-row" type="button" onclick="sheetOpen('wifiSheet')"><span class="g-ic"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="g-name">Wi-Fi</span><span class="g-val">${ES_24_SSID}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="sheetOpen('devSheet')"><span class="g-ic"><svg class="ic"><use href="#i-device"/></svg></span><span class="g-name">Устройства</span><span class="g-val" id="dev-count-main"></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+    </div>
+
+    <div class="main-actions">
+      <button class="btn primary" type="button" onclick="menuBlank('${LINK_SUB}')">Продлить подписку</button>
+      <button class="btn secondary" type="button" onclick="advOpenMenu()">Дополнительные настройки</button>
+    </div>
+  </div><!-- /mainCards -->
+
+  <!-- ── Расширенные настройки (отдельная страница ?page=adv) ── -->
+  <div class="adv-wrap" id="advSection" style="display:none">
+    <div class="adv-hdr" id="advHdr" onclick="advToggle()" aria-expanded="false">
+      <div class="adv-hdr-left">
+        <span class="adv-icon"><svg class="ic"><use href="#i-gear"/></svg></span>
+        <div>
+          <div class="adv-title">Расширенные настройки</div>
+          <div class="adv-sub">Сервер, YouTube, провайдер, гостевая сеть, пароль, обновление</div>
+        </div>
+      </div>
+      <div class="adv-arr" id="advArr"><svg class="ic"><use href="#i-chev-d"/></svg></div>
+    </div>
+    <div class="adv-body" id="advBody">
+      <div class="adv-inner">
+    <div class="acc">
+        <div class="acc-hdr" onclick="accToggle(this)" data-id="srv">
+          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Сервер VPN<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('server')" aria-label="Что это">?</button></span>
+          <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
+        </div>
+        <div class="acc-body" id="acc-srv" style="display:none">
+          <div class="acc-inner">
     <!-- VPN server and the on/off switch -->
     <div class="card">
       <div class="card-head">
@@ -3100,104 +3278,23 @@ button.item:active{background:rgba(228,232,237,.05)}
         <button class="help-btn" type="button" onclick="helpShow('vpnoff')" aria-label="Что это">?</button>
       </div>
     </div>
-  </div>
-
-  <!-- Devices: per-device VPN mode -->
-  <div class="card" id="devCard" style="margin-top:12px">
-    <div class="card-head">
-      <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-device"/></svg></span>Устройства</div>
-      <span style="display:flex;align-items:center"><span id="dev-count" style="font-size:12px;color:var(--dim)"></span><button class="help-btn" type="button" onclick="helpShow('devices')" aria-label="Что это">?</button></span>
-    </div>
-    <div id="devList" style="display:grid;gap:0">
-      <div style="color:var(--dim);font-size:13px;padding:8px 0">Загрузка…</div>
-    </div>
-  </div>
-  </div><!-- /mainCards -->
-
-  <!-- ── Расширенные настройки (отдельная страница ?page=adv) ── -->
-  <div class="adv-wrap" id="advSection" style="display:none">
-    <div class="adv-hdr" id="advHdr" onclick="advToggle()" aria-expanded="false">
-      <div class="adv-hdr-left">
-        <span class="adv-icon"><svg class="ic"><use href="#i-gear"/></svg></span>
-        <div>
-          <div class="adv-title">Расширенные настройки</div>
-          <div class="adv-sub">Провайдер · Гостевая сеть · Пароль · Обновление · Трафик</div>
+          </div>
         </div>
-      </div>
-      <div class="adv-arr" id="advArr"><svg class="ic"><use href="#i-chev-d"/></svg></div>
     </div>
-    <div class="adv-body" id="advBody">
-      <div class="adv-inner">
-    <!-- ── Статус сервисов (перенесён из шапки) ── -->
-    <div class="status-bar" id="statusBar" style="margin-bottom:8px">
-      <div class="si si-wan" title="Внешний IP">
-        <div class="si-left">
-          <span class="sdot ${WAN_DOT_CLASS}" id="sdot-wan"></span>
-          <span class="sname" style="color:var(--dim);font-size:10px">IP</span>
-          <span class="sval" id="sv-wan-ip" style="display:inline;margin-left:4px;font-size:11px;font-weight:800;color:var(--txt)">${ES_SYS_WAN_IP}</span>
+    <div class="acc">
+        <div class="acc-hdr" onclick="accToggle(this)" data-id="yt">
+          <span class="acc-title"><svg class="ic"><use href="#i-bolt"/></svg>YouTube и Discord<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('yt')" aria-label="Что это">?</button></span>
+          <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
-        <div class="si-right"></div>
-      </div>
-      <div class="si" id="si-country" title="Реальный интерфейс роутера">
-        <div class="si-left">
-          <span class="sdot ok" id="sdot-country"></span>
-          <span class="sname" style="color:var(--dim);font-size:10px">WAN</span>
-          <span class="sval" id="sv-country-flag" style="font-size:11px">${ES_SYS_WAN_L3}</span>
+        <div class="acc-body" id="acc-yt" style="display:none">
+          <div class="acc-inner">
+            <div class="card">
+              <div class="info-row"><span class="ir-label">YouTube</span><span class="ir-value">${YT_TXT}</span></div>
+              <div class="info-row"><span class="ir-label">Discord</span><span class="ir-value">${DC_TXT}</span></div>
+              <div class="row" style="margin-top:12px"><button class="btn secondary" style="flex:1" type="button" onclick="pact('zapret_search')">Найти обход заново</button></div>
+            </div>
+          </div>
         </div>
-        <div class="si-right"></div>
-      </div>
-      <div class="si" title="Интернет (ping 8.8.8.8)">
-        <div class="si-left"><span class="sdot loading" id="sdot-inet"></span><span class="sname">Интернет</span></div>
-        <div class="si-right"><span class="sval" id="sv-inet">…</span></div>
-      </div>
-      <div class="si" title="YouTube">
-        <div class="si-left"><span class="sdot loading" id="sdot-yt"></span><span class="sname">YouTube</span></div>
-        <div class="si-right"><span class="sval" id="sv-yt">…</span></div>
-      </div>
-      <div class="si" title="Telegram">
-        <div class="si-left"><span class="sdot loading" id="sdot-tg"></span><span class="sname">Telegram</span></div>
-        <div class="si-right"><span class="sval" id="sv-tg">…</span></div>
-      </div>
-      <div class="si" title="ВКонтакте">
-        <div class="si-left"><span class="sdot loading" id="sdot-vk"></span><span class="sname">ВКонтакте</span></div>
-        <div class="si-right"><span class="sval" id="sv-vk">…</span></div>
-      </div>
-      <div class="si" title="ИИ-сервисы (ChatGPT / Claude)">
-        <div class="si-left"><span class="sdot loading" id="sdot-ai"></span><span class="sname">ИИ</span></div>
-        <div class="si-right"><span class="sval" id="sv-ai">…</span></div>
-      </div>
-      <div class="si si-bypass" id="siBypassDiv" title="Нажмите чтобы включить/выключить VPN" onclick="pact('${BYPASS_ACT}')" data-act="${BYPASS_ACT}" style="cursor:pointer">
-        <div class="si-left">
-          <span class="sdot ${BYPASS_DOT}" id="sdot-bypass"></span>
-          <span class="sname">VPN</span>
-          <span class="sval" id="sv-bypass" style="display:inline;margin-left:4px">${BYPASS_LABEL}</span>
-        </div>
-        <div class="si-right"></div>
-      </div>
-      <div class="si" title="Нагрузка CPU (load average)">
-        <div class="si-left"><span class="sname">CPU</span><span class="sval" style="font-weight:800;margin-left:4px">${LOAD}</span></div>
-      </div>
-      <div class="si" title="Использование RAM">
-        <div class="si-left"><span class="sname">RAM</span><span class="sval" style="font-weight:800;margin-left:4px">${MEM_P}%</span></div>
-      </div>
-      <button id="refreshBtn" type="button" title="Обновить статус сервисов"
-        onclick="pollStatusManual()"
-        style="background:var(--s1);border:1px solid var(--b1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:11px;color:var(--dim);font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap;transition:border-color .15s,color .15s">
-        <span id="refresh-icon" style="display:inline-block;transition:transform .4s">R</span>
-        <span id="refresh-time">Обновить</span>
-      </button>
-    </div>
-    <!-- Диагностика соединения в расширенных -->
-    <div class="debug-section" style="margin:0 0 8px;background:var(--s2);border:1px solid var(--b1);border-radius:var(--rx);padding:10px 14px">
-      <div style="font-size:11.5px;font-weight:600;color:var(--dim);margin-bottom:8px;text-transform:uppercase;letter-spacing:.07em"><svg class="ic"><use href="#i-info"/></svg>Диагностика соединения</div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px 16px">
-        <span style="font-size:12px;color:var(--mut)">Интерфейс: <b style="color:var(--txt)" id="adv-dbg-if">${ES_WANIF}</b></span>
-        <span style="font-size:12px;color:var(--mut)">Устройство: <b style="color:var(--txt)" id="adv-dbg-l3">${ES_SYS_WAN_L3}</b></span>
-        <span style="font-size:12px;color:var(--mut)">Протокол: <b style="color:var(--txt)">${ES_WAN}</b></span>
-        <span style="font-size:12px;color:var(--mut)">IP: <b style="color:var(--acc-on)" id="adv-dbg-ip">${ES_SYS_WAN_IP}</b></span>
-        <span style="font-size:12px;color:var(--mut)">Шлюз: <b style="color:var(--txt)" id="adv-dbg-gw">${ES_SYS_WAN_GW}</b></span>
-        <span style="font-size:12px;color:var(--mut)">DNS: <b style="color:var(--txt)" id="adv-dbg-dns">${ES_SYS_DNS}</b></span>
-      </div>
     </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="wan">
@@ -3410,6 +3507,87 @@ button.item:active{background:rgba(228,232,237,.05)}
       </div>
       </div>
       <div class="acc">
+        <div class="acc-hdr" onclick="accToggle(this)" data-id="diag">
+          <span class="acc-title"><svg class="ic"><use href="#i-info"/></svg>Диагностика</span>
+          <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
+        </div>
+        <div class="acc-body" id="acc-diag" style="display:none">
+          <div class="acc-inner">
+    <!-- ── Статус сервисов (перенесён из шапки) ── -->
+    <div class="status-bar" id="statusBar" style="margin-bottom:8px">
+      <div class="si si-wan" title="Внешний IP">
+        <div class="si-left">
+          <span class="sdot ${WAN_DOT_CLASS}" id="sdot-wan"></span>
+          <span class="sname" style="color:var(--dim);font-size:10px">IP</span>
+          <span class="sval" id="sv-wan-ip" style="display:inline;margin-left:4px;font-size:11px;font-weight:800;color:var(--txt)">${ES_SYS_WAN_IP}</span>
+        </div>
+        <div class="si-right"></div>
+      </div>
+      <div class="si" id="si-country" title="Реальный интерфейс роутера">
+        <div class="si-left">
+          <span class="sdot ok" id="sdot-country"></span>
+          <span class="sname" style="color:var(--dim);font-size:10px">WAN</span>
+          <span class="sval" id="sv-country-flag" style="font-size:11px">${ES_SYS_WAN_L3}</span>
+        </div>
+        <div class="si-right"></div>
+      </div>
+      <div class="si" title="Интернет (ping 8.8.8.8)">
+        <div class="si-left"><span class="sdot loading" id="sdot-inet"></span><span class="sname">Интернет</span></div>
+        <div class="si-right"><span class="sval" id="sv-inet">…</span></div>
+      </div>
+      <div class="si" title="YouTube">
+        <div class="si-left"><span class="sdot loading" id="sdot-yt"></span><span class="sname">YouTube</span></div>
+        <div class="si-right"><span class="sval" id="sv-yt">…</span></div>
+      </div>
+      <div class="si" title="Telegram">
+        <div class="si-left"><span class="sdot loading" id="sdot-tg"></span><span class="sname">Telegram</span></div>
+        <div class="si-right"><span class="sval" id="sv-tg">…</span></div>
+      </div>
+      <div class="si" title="ВКонтакте">
+        <div class="si-left"><span class="sdot loading" id="sdot-vk"></span><span class="sname">ВКонтакте</span></div>
+        <div class="si-right"><span class="sval" id="sv-vk">…</span></div>
+      </div>
+      <div class="si" title="ИИ-сервисы (ChatGPT / Claude)">
+        <div class="si-left"><span class="sdot loading" id="sdot-ai"></span><span class="sname">ИИ</span></div>
+        <div class="si-right"><span class="sval" id="sv-ai">…</span></div>
+      </div>
+      <div class="si si-bypass" id="siBypassDiv" title="Нажмите чтобы включить/выключить VPN" onclick="pact('${BYPASS_ACT}')" data-act="${BYPASS_ACT}" style="cursor:pointer">
+        <div class="si-left">
+          <span class="sdot ${BYPASS_DOT}" id="sdot-bypass"></span>
+          <span class="sname">VPN</span>
+          <span class="sval" id="sv-bypass" style="display:inline;margin-left:4px">${BYPASS_LABEL}</span>
+        </div>
+        <div class="si-right"></div>
+      </div>
+      <div class="si" title="Нагрузка CPU (load average)">
+        <div class="si-left"><span class="sname">CPU</span><span class="sval" style="font-weight:800;margin-left:4px">${LOAD}</span></div>
+      </div>
+      <div class="si" title="Использование RAM">
+        <div class="si-left"><span class="sname">RAM</span><span class="sval" style="font-weight:800;margin-left:4px">${MEM_P}%</span></div>
+      </div>
+      <button id="refreshBtn" type="button" title="Обновить статус сервисов"
+        onclick="pollStatusManual()"
+        style="background:var(--s1);border:1px solid var(--b1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:11px;color:var(--dim);font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap;transition:border-color .15s,color .15s">
+        <span id="refresh-icon" style="display:inline-block;transition:transform .4s">R</span>
+        <span id="refresh-time">Обновить</span>
+      </button>
+    </div>
+    <!-- Диагностика соединения в расширенных -->
+    <div class="debug-section" style="margin:0 0 8px;background:var(--s2);border:1px solid var(--b1);border-radius:var(--rx);padding:10px 14px">
+      <div style="font-size:11.5px;font-weight:600;color:var(--dim);margin-bottom:8px;text-transform:uppercase;letter-spacing:.07em"><svg class="ic"><use href="#i-info"/></svg>Диагностика соединения</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 16px">
+        <span style="font-size:12px;color:var(--mut)">Интерфейс: <b style="color:var(--txt)" id="adv-dbg-if">${ES_WANIF}</b></span>
+        <span style="font-size:12px;color:var(--mut)">Устройство: <b style="color:var(--txt)" id="adv-dbg-l3">${ES_SYS_WAN_L3}</b></span>
+        <span style="font-size:12px;color:var(--mut)">Протокол: <b style="color:var(--txt)">${ES_WAN}</b></span>
+        <span style="font-size:12px;color:var(--mut)">IP: <b style="color:var(--acc-on)" id="adv-dbg-ip">${ES_SYS_WAN_IP}</b></span>
+        <span style="font-size:12px;color:var(--mut)">Шлюз: <b style="color:var(--txt)" id="adv-dbg-gw">${ES_SYS_WAN_GW}</b></span>
+        <span style="font-size:12px;color:var(--mut)">DNS: <b style="color:var(--txt)" id="adv-dbg-dns">${ES_SYS_DNS}</b></span>
+      </div>
+    </div>
+          </div>
+        </div>
+    </div>
+    <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="stats">
           <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('stats')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
@@ -3880,7 +4058,8 @@ function fetchDevices(){
       var devs=d.devices||[];
       devs.sort(function(a,b){return (b.active?1:0)-(a.active?1:0);});
       var cntA=devs.filter(function(x){return x.active;}).length;
-      if(cnt)cnt.textContent=cntA+' активных / '+devs.length+' всего';
+      if(cnt)cnt.textContent=cntA+' в сети';
+      var cm=g('dev-count-main'); if(cm) cm.textContent=String(cntA);
       if(!devs.length){
         list.innerHTML='<div style="color:var(--dim);font-size:12px;padding:8px 0">Устройства не обнаружены</div>';
         return;
@@ -4179,12 +4358,12 @@ function goHome(){
 
 // ── Тема (светлая / тёмная) ───────────────────────────────
 function applyTheme(t){
-  document.documentElement.setAttribute('data-theme', t || 'dark');
+  document.documentElement.setAttribute('data-theme', t || 'light');
   var btn = document.getElementById('themeToggleBtn');
   if(btn) (btn.querySelector('.lbl') || btn).textContent = (t === 'light') ? 'Тёмная тема' : 'Светлая тема';
 }
 function toggleTheme(){
-  var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  var cur = document.documentElement.getAttribute('data-theme') || 'light';
   var next = cur === 'light' ? 'dark' : 'light';
   applyTheme(next);
   try{ localStorage.setItem('atlTheme', next); }catch(e){}
@@ -4194,14 +4373,14 @@ function toggleTheme(){
     // Без сохранённого выбора — тёмная. Она фирменная: в ней
     // собран мини-апп, и панель теперь набрана тем же. Светлая
     // никуда не делась, кнопка на месте, выбор запоминается.
-    var t = localStorage.getItem('atlTheme') || 'dark';
+    var t = localStorage.getItem('atlTheme') || 'light';
     applyTheme(t);
     var _wl=document.getElementById('wizThemeLight'),_wdk=document.getElementById('wizThemeDark');
     if(_wl) _wl.style.borderColor=t==='light'?'var(--acc-on)':'var(--b2)';
     if(_wdk) _wdk.style.borderColor=t==='dark'?'var(--acc-on)':'var(--b2)';
   }catch(e){ applyTheme('dark'); }
   document.addEventListener('DOMContentLoaded',function(){
-    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    var cur = document.documentElement.getAttribute('data-theme') || 'light';
     var btn = document.getElementById('themeToggleBtn');
     if(btn) (btn.querySelector('.lbl') || btn).textContent = (cur === 'light') ? 'Тёмная тема' : 'Светлая тема';
   });
@@ -4383,6 +4562,8 @@ var HELP = {
   devices: ['Устройства', '<p>Здесь видны устройства, подключённые к роутеру, и для каждого можно выбрать режим.</p><p><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем.</p><p><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает. Чаще всего это телевизоры Samsung (Tizen) и LG (webOS): если YouTube на телевизоре грузится медленно или не грузится, выберите для него этот режим и перезапустите приложение.</p><p><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan. Пригодится для рабочего компьютера, банковских приложений или игровой приставки.</p><p>Многие телефоны не сообщают своё имя — они подписаны «Без имени». Нажмите ✎ рядом с названием и подпишите устройство сами, например «Телевизор». Устройство, с которого вы смотрите эту страницу, отмечено «это устройство».</p><p>Если устройства нет в списке, включите его и подключите к Wi-Fi роутера.</p>'],
   stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения и сколько сейчас открыто соединений. Подключённые устройства показаны на главной странице.</p>']
 };
+function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); }
+function sheetClose(id){ var e = g(id); if(e) e.classList.remove('on'); _devEditing = false; }
 function helpShow(k){
   var h = HELP[k]; if(!h) return;
   g('helpTitle').textContent = h[0];
@@ -4529,13 +4710,7 @@ window.addEventListener('load', function(){
   var body = document.getElementById('advBody');
   if(body) body.style.display = 'block';
 
-  // Раскрываем все внутренние аккордеоны
-  adv.querySelectorAll('.acc-hdr').forEach(function(h){
-    h.classList.add('open');
-    var id = h.getAttribute('data-id');
-    var ab = document.getElementById('acc-' + id);
-    if(ab) ab.style.display = 'block';
-  });
+  // Sections stay closed: the page reads as a short list.
 
   // Делаем заголовок adv-hdr не кликабельным (мы уже открыты)
   var hdr = document.getElementById('advHdr');
@@ -4547,9 +4722,8 @@ window.addEventListener('load', function(){
   var wrap = document.querySelector('.wrap');
   if(wrap){
     var back = document.createElement('button');
-    back.className = 'btn secondary';
-    back.style.cssText = 'margin-bottom:10px;width:auto;padding:8px 18px;font-size:13px';
-    back.innerHTML = '← Назад';
+    back.className = 'back-btn';
+    back.innerHTML = '<svg class="ic"><use href="#i-chev-l"/></svg>Главная';
     back.onclick = function(){ window.location.href = location.pathname; };
     wrap.insertBefore(back, wrap.firstChild);
   }
