@@ -1047,7 +1047,7 @@ if [ "$need_auth" = "1" ]; then
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Titan Router — Вход</title>
+<title>Titan Router</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
 /* ── Оформление входа ──────────────────────────────────────────
@@ -1269,7 +1269,7 @@ input{background:var(--s2) !important;border:1px solid transparent !important;co
 <div class="login-wrap">
   <div class="logo-area">
     <img class="logo-mark" src="/logo.png" width="72" height="72" alt="">
-    <div class="logo">TITAN ROUTER</div>
+    <div class="logo">Titan Router</div>
     <div class="logo-sub">Панель управления роутером</div>
     ${ES_LOGIN_MODEL:+<div class="logo-model"><span class="logo-model-dot"></span>${ES_LOGIN_MODEL}</div>}
   </div>
@@ -3273,6 +3273,19 @@ button.item:active{background:rgba(228,232,237,.05)}
   .dev-edit{width:auto;height:auto;background:none;color:var(--acc-on);font-size:13px;border-radius:0;padding:0 0 0 4px}
   .card-head .card-title .ic-box{display:none}
   .card-head .card-title{font-size:19px;font-weight:700}
+  /* Device rows: name and address on the left, rename on the right, mode below */
+  .dev-row{gap:10px !important;padding:14px 0 !important}
+  .dev-top{display:flex;align-items:flex-start;gap:12px;min-width:0}
+  .dev-main{flex:1;min-width:0}
+  .dev-title{font-size:16px !important;font-weight:500 !important;white-space:normal !important;overflow-wrap:anywhere}
+  .dev-sub{font-size:13px;color:var(--dim);margin-top:2px}
+  .dev-top .dev-edit{padding:2px 0 0 !important;font-size:14px !important;white-space:nowrap}
+  .dev-name .dev-edit{padding:0 0 0 6px !important;font-size:14px !important}
+  .dev-row select{width:100% !important;box-sizing:border-box !important;margin:0 !important;min-height:44px !important}
+  .dev-row + .dev-row::before{background:var(--line) !important}
+  /* Advanced: even spacing between sections */
+  .adv-inner{gap:0 !important}
+  #advSection .acc{margin:0 0 10px !important;box-shadow:none !important}
 
   /* Side menu: a plain list */
   .nav{width:300px !important;box-shadow:-1px 0 0 var(--line) !important}
@@ -4163,20 +4176,20 @@ function fetchDevices(){
       for(var i=0;i<devs.length;i++){
         var dv=devs[i];
         if(!dv.active && (dv.mode||'normal')==='normal' && !dv.label) continue;
-        var dot='<span class="st-dot '+(dv.active?'ok':'')+'"></span>';
         var opts='';
         for(var j=0;j<MODES.length;j++){
           opts+='<option value="'+MODES[j][0]+'"'+((dv.mode||'normal')===MODES[j][0]?' selected':'')+'>'+MODES[j][1]+'</option>';
         }
         _devs[i]=dv;
+        var sub=[];
+        if(dv.me) sub.push('это устройство');
+        if(!dv.active) sub.push('не в сети');
+        sub.push(escHtml(dv.ip));
         html+='<div class="dev-row">'
-          +'<div style="display:flex;align-items:center;gap:10px">'+dot
-          +'<div style="flex:1;min-width:0">'
-          +'<div class="dev-name" id="dn-'+i+'"><span class="dev-title">'+escHtml(devTitle(dv))+'</span>'
-          +(dv.me?'<span class="dev-me">это устройство</span>':'')
-          +'<button class="dev-edit" type="button" onclick="devRename('+i+')">Переименовать</button></div>'
-          +'<div style="font-size:11px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
-          +'</div></div>'
+          +'<div class="dev-top"><div class="dev-main">'
+          +'<div class="dev-name" id="dn-'+i+'"><span class="dev-title">'+escHtml(devTitle(dv))+'</span></div>'
+          +'<div class="dev-sub">'+sub.join(' · ')+'</div>'
+          +'</div><button class="dev-edit" id="de-'+i+'" type="button" onclick="devRename('+i+')">Переименовать</button></div>'
           +'<select class="dev-mode" data-mac="'+escHtml(dv.mac)+'" data-name="'+escHtml(dv.name)+'" data-cur="'+escHtml(dv.mode||'normal')+'" onchange="devMode(this)">'+opts+'</select>'
           +'</div>';
       }
@@ -4206,6 +4219,7 @@ function devTitle(dv){
 function devRename(i){
   var dv = _devs[i], box = g('dn-'+i); if(!dv || !box) return;
   _devEditing = true;
+  var eb = g('de-'+i); if(eb) eb.style.display = 'none';
   box.innerHTML = '<input class="dev-input" id="dn-in-'+i+'" maxlength="24" placeholder="Например: Телевизор" value="'+escHtml(dv.label||'')+'">'
     + '<button class="dev-edit" type="button" onclick="devRenameSave('+i+')">Сохранить</button>';
   var inp = g('dn-in-'+i); if(inp){ inp.focus(); inp.onkeydown = function(e){ if(e.key === 'Enter') devRenameSave(i); }; }
