@@ -2143,6 +2143,37 @@ ES_SYS_WAN_GW="$(he "$SYS_WAN_GW_SHOW")"
 ES_SYS_DNS="$(he "$SYS_DNS")"
 ES_SYS_WAN_L3="$(he "$SYS_WAN_L3")"
 
+# ── Values for the status card and the first-run screen ──
+ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
+ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
+WIFI5_SEPARATE="0"
+{ [ "$CUR_5_SSID" != "$CUR_24_SSID" ] || [ "$CUR_5_KEY" != "$CUR_24_KEY" ]; } && WIFI5_SEPARATE="1"
+if [ "$WAN_HAS_IP" = "1" ]; then
+  ST_INET="Подключён"
+  FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён — здесь ничего настраивать не нужно."
+else
+  ST_INET="Нет подключения"
+  FR_INET_CLASS="bad"; FR_INET_TXT="Интернета пока нет. Проверьте, что кабель провайдера вставлен в порт WAN. Если провайдер выдал логин и пароль, введите их ниже."
+fi
+svc_dot(){
+  case "$1" in
+    недоступно*) echo bad ;;
+    ищем*) echo warn ;;
+    *) echo ok ;;
+  esac
+}
+YT_DOT="$(svc_dot "$YT_TXT")"; DC_DOT="$(svc_dot "$DC_TXT")"
+if [ "$SUB_UNPAID" = "1" ]; then
+  SUB_DOT="bad"; ST_SUB="Не оплачена"
+  FR_SUB_TXT="Подписка не оплачена: VPN, YouTube и Discord сейчас недоступны. Оплатить её можно в Telegram-боте."
+elif [ -n "$SUB_EXPIRE_TXT" ]; then
+  SUB_DOT="ok"; ST_SUB="Оплачена до ${SUB_EXPIRE_TXT}"
+  FR_SUB_TXT="Подписка оплачена до ${SUB_EXPIRE_TXT}. Продлить её можно в Telegram-боте — роутер подхватит оплату сам."
+else
+  SUB_DOT="ok"; ST_SUB="Активна"
+  FR_SUB_TXT="Подписку можно продлить в Telegram-боте — роутер подхватит оплату сам."
+fi
+
 echo "Content-type: text/html; charset=utf-8"
 echo ""
 cat <<HTML
@@ -2607,6 +2638,42 @@ input::placeholder{color:var(--dim)}
 [data-theme="light"] #wizOverlay{background:rgba(14,17,22,.5)}
 [data-theme="light"] .wiz-box{box-shadow:0 32px 80px rgba(14,17,22,.18)}
 
+/* ══ "?" help ═════════════════════════════════════════════════ */
+.help-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:0;background:var(--s3);color:var(--mut);font:inherit;font-size:13px;font-weight:800;cursor:pointer;margin-left:8px;flex:0 0 auto;padding:0;line-height:1}
+.help-btn:hover{color:var(--txt);background:var(--acc-dim)}
+#helpSheet{display:none;position:fixed;inset:0;z-index:700;background:rgba(14,17,22,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);align-items:flex-end;justify-content:center;padding:12px}
+#helpSheet.on{display:flex}
+@media(min-width:600px){#helpSheet{align-items:center}}
+.help-box{width:100%;max-width:460px;max-height:80vh;overflow:auto;background:var(--s1);border-radius:20px;padding:20px 20px 16px;box-shadow:var(--edge),0 24px 60px rgba(0,0,0,.4);animation:fadeUp .25s ease both}
+.help-title{font-size:17px;font-weight:700;margin:0 0 10px;color:var(--txt)}
+.help-text{font-size:14px;line-height:1.6;color:var(--mut)}
+.help-text p{margin:0 0 10px}
+.help-text b{color:var(--txt)}
+.help-box .btn{width:100%;margin-top:6px}
+.card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.card-head .card-title{margin:0}
+/* Status card */
+.st-row{display:flex;align-items:center;gap:10px;padding:11px 0;position:relative;font-size:14px}
+.st-row + .st-row::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:rgba(228,232,237,.08)}
+[data-theme="light"] .st-row + .st-row::before{background:rgba(14,17,22,.08)}
+.st-name{color:var(--mut);min-width:78px}
+.st-val{flex:1;color:var(--txt);font-weight:600;text-align:right}
+.st-val small{display:block;font-weight:400;color:var(--dim);font-size:12px;margin-top:2px}
+.st-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--dim)}
+.st-dot.ok{background:var(--ok)}.st-dot.bad{background:var(--bad)}.st-dot.warn{background:var(--warn)}
+.ssid-pfx{background:var(--s3);border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center}
+.link-btn{background:none;border:0;padding:0;margin:10px 0 0;font:inherit;font-size:13px;font-weight:600;color:var(--acc-on);cursor:pointer;text-align:left}
+/* First-run screen */
+.fr-how{display:flex;flex-direction:column;gap:10px;background:var(--s2);border-radius:var(--rs);padding:14px}
+.fr-item{display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:var(--mut)}
+.fr-ic{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--acc-dim);color:var(--acc-on)}
+.fr-sec{display:flex;align-items:center;font-size:15px;font-weight:700;color:var(--txt);margin-top:4px}
+.fr-inet{font-size:13.5px;line-height:1.5;padding:10px 12px;border-radius:var(--rs)}
+.fr-inet.ok{background:var(--ok-dim);color:var(--ok)}
+.fr-inet.bad{background:var(--bad-dim);color:var(--bad)}
+.fr-err{color:var(--bad);font-size:13px;display:none}
+.fr-note{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.5}
+
 /* ══ Ожидание ═════════════════════════════════════════════════ */
 @keyframes _spin{to{transform:rotate(360deg)}}
 #loadingOverlay{display:none;position:fixed;inset:0;z-index:9000;background:rgba(14,17,22,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);align-items:center;justify-content:center;flex-direction:column;gap:18px}
@@ -2757,158 +2824,70 @@ button.item:active{background:rgba(228,232,237,.05)}
 </div>
 
 
-<!-- ══ Мастер первого запуска ═══════════════════════════════ -->
+<!-- ══ First run: one screen ═══════════════════════════════════ -->
 <div id="wizOverlay">
-  <div class="wiz-box">
-    <div class="wiz-progress"><div class="wiz-progress-bar" id="wizBar" style="width:0%"></div></div>
-
-    <!-- Шаг 0: Добро пожаловать -->
+  <div class="wiz-box" style="max-height:calc(100vh - 32px);overflow:auto">
     <div class="wiz-step active" id="wiz0">
-      <div class="wiz-icon"><svg class="ic ic-lg"><use href="#i-wand"/></svg></div>
-      <div class="wiz-title">Добро пожаловать в Titan Router!</div>
-      <div class="wiz-desc">Настроим роутер за 3 шага:<br>Wi-Fi, интернет, пароль</div>
-      <div class="wiz-actions">
-        <button class="btn primary" type="button" onclick="wizNext()">Начать настройку<svg class="ic"><use href="#i-chev-r"/></svg></button>
+      <div class="wiz-title">Добро пожаловать!</div>
+      <div class="wiz-desc">Роутер уже работает. Осталось задать свою сеть Wi-Fi и пароль от этой страницы — это займёт минуту.</div>
+      <div class="fr-how">
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные — напрямую, на полной скорости. На телефоны и компьютеры ничего устанавливать не нужно.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: подбирает способ обойти замедление, а если это не получается, пускает их через VPN.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-card"/></svg></span><span>${FR_SUB_TXT}</span></div>
       </div>
-      <a href="/instruction/" style="display:block;margin-top:8px;font-size:12px;color:var(--acc-on);text-align:center;text-decoration:underline">Прочитать инструкцию перед началом</a>
-      <button class="wiz-skip" type="button" onclick="wizFinish(true)">Пропустить, настрою позже</button>
-    </div>
 
-    <!-- Шаг 1: WiFi -->
-    <div class="wiz-step" id="wiz1">
-      <div class="wiz-icon"><svg class="ic ic-lg"><use href="#i-wifi"/></svg></div>
-      <div class="wiz-title">Настройка WiFi</div>
-      <div class="wiz-desc">Префикс <b>Titan-</b> добавится автоматически.<br>Пароль один для обеих сетей.</div>
-      <div class="wiz-band-tabs">
-        <button type="button" class="wiz-band active" id="wizBand24Btn" onclick="wizBandSwitch('24')">2.4 ГГц</button>
-        <button type="button" class="wiz-band" id="wizBand5Btn" onclick="wizBandSwitch('5')">5 ГГц</button>
-      </div>
-      <!-- 2.4 ГГц -->
-      <div id="wizBand24">
-        <div class="wiz-field">
-          <label>Имя сети 2.4 ГГц (SSID)</label>
-          <div style="display:flex;align-items:center;gap:0">
-            <span style="background:var(--s3);border:0;border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center;flex-shrink:0">Titan-</span>
-            <input class="inp" id="wizSsid" type="text" placeholder="MyHome" autocomplete="off" spellcheck="false" style="border-radius:0 8px 8px 0;flex:1;margin:0">
-          </div>
-        </div>
-        <div class="wiz-field">
-          <label>Пароль (мин. 8 символов)</label>
-          <div class="pw-wrap">
-            <input class="inp" id="wizKey" type="password" placeholder="Минимум 8 символов" autocomplete="new-password">
-            <button class="pw-eye" type="button" onclick="togglePw('wizKey')"><svg class="ic"><use href="#i-eye"/></svg></button>
-          </div>
-        </div>
-      </div>
-      <!-- 5 ГГц -->
-      <div id="wizBand5" style="display:none">
-        <div class="wiz-field">
-          <label>Имя сети 5 ГГц (SSID)</label>
-          <div style="display:flex;align-items:center;gap:0">
-            <span style="background:var(--s3);border:0;border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center;flex-shrink:0">Titan-</span>
-            <input class="inp" id="wizSsid5" type="text" placeholder="MyHome-5G" autocomplete="off" spellcheck="false" style="border-radius:0 8px 8px 0;flex:1;margin:0">
-          </div>
-        </div>
-        <div class="wiz-field">
-          <label>Пароль (мин. 8 символов)</label>
-          <div class="pw-wrap">
-            <input class="inp" id="wizKey5" type="password" placeholder="Минимум 8 символов" autocomplete="new-password">
-            <button class="pw-eye" type="button" onclick="togglePw('wizKey5')"><svg class="ic"><use href="#i-eye"/></svg></button>
-          </div>
-        </div>
-        <div style="font-size:11px;color:var(--dim);text-align:center;margin-top:2px">Если оставить пустым — скопируется из 2.4 ГГц</div>
-      </div>
-      <div id="wizWifiErr" style="color:var(--bad);font-size:12px;display:none"></div>
-      <div class="wiz-actions">
-        <button class="btn secondary" type="button" onclick="wizPrev()"><svg class="ic"><use href="#i-chev-l"/></svg>Назад</button>
-        <button class="btn primary" type="button" onclick="wizNext()">Далее<svg class="ic"><use href="#i-chev-r"/></svg></button>
-      </div>
-      <button class="wiz-skip" type="button" onclick="wizNext(true)">Пропустить этот шаг</button>
-    </div>
-
-    <!-- Шаг 2: WAN / Интернет -->
-    <div class="wiz-step" id="wiz2">
-      <div class="wiz-icon"><svg class="ic ic-lg"><use href="#i-globe"/></svg></div>
-      <div class="wiz-title">Подключение к интернету</div>
-      <div class="wiz-desc">Выберите тип подключения вашего провайдера.</div>
+      <div class="fr-sec">Ваша сеть Wi-Fi<button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button></div>
       <div class="wiz-field">
-        <label>Тип подключения</label>
-        <select class="inp" id="wizWanProto" onchange="wizWanChange()">
-          <option value="dhcp">DHCP — автоматически (чаще всего)</option>
-          <option value="pppoe">PPPoE — логин и пароль провайдера</option>
-          <option value="static">Static IP — статический адрес</option>
-          <option value="l2tp">L2TP</option>
-          <option value="pptp">PPTP</option>
-        </select>
-      </div>
-      <!-- PPPoE / L2TP / PPTP -->
-      <div id="wizWanPPP" style="display:none;flex-direction:column;gap:10px">
-        <div class="wiz-field">
-          <label>Логин провайдера</label>
-          <input class="inp" id="wizPppUser" type="text" placeholder="login@provider.ru" autocomplete="off" spellcheck="false">
+        <label>Название сети (латиницей)</label>
+        <div style="display:flex">
+          <span class="ssid-pfx">Titan-</span>
+          <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" style="border-radius:0 8px 8px 0;flex:1;margin:0">
         </div>
-        <div class="wiz-field">
-          <label>Пароль провайдера</label>
-          <div class="pw-wrap">
-            <input class="inp" id="wizPppPass" type="password" placeholder="Пароль" autocomplete="new-password">
-            <button class="pw-eye" type="button" onclick="togglePw('wizPppPass')"><svg class="ic"><use href="#i-eye"/></svg></button>
-          </div>
-        </div>
-        <div id="wizL2tpServerWrap" class="wiz-field" style="display:none">
-          <label>Адрес сервера (VPN-адрес провайдера)</label>
-          <input class="inp" id="wizL2tpServer" type="text" placeholder="vpn.provider.ru или 1.2.3.4" autocomplete="off">
-        </div>
-      </div>
-      <!-- Static IP -->
-      <div id="wizWanStatic" style="display:none;flex-direction:column;gap:10px">
-        <div class="wiz-field">
-          <label>IP адрес</label>
-          <input class="inp" id="wizStaticIp" type="text" placeholder="192.168.1.100" autocomplete="off">
-        </div>
-        <div class="wiz-field">
-          <label>Маска подсети</label>
-          <input class="inp" id="wizStaticMask" type="text" placeholder="255.255.255.0" autocomplete="off" value="255.255.255.0">
-        </div>
-        <div class="wiz-field">
-          <label>Шлюз</label>
-          <input class="inp" id="wizStaticGw" type="text" placeholder="192.168.1.1" autocomplete="off">
-        </div>
-        <div class="wiz-field">
-          <label>DNS (необязательно)</label>
-          <input class="inp" id="wizStaticDns" type="text" placeholder="8.8.8.8" autocomplete="off">
-        </div>
-      </div>
-      <div id="wizWanErr" style="color:var(--bad);font-size:12px;display:none"></div>
-      <div class="wiz-actions">
-        <button class="btn secondary" type="button" onclick="wizPrev()"><svg class="ic"><use href="#i-chev-l"/></svg>Назад</button>
-        <button class="btn primary" type="button" onclick="wizNext()">Далее<svg class="ic"><use href="#i-chev-r"/></svg></button>
-      </div>
-      <button class="wiz-skip" type="button" onclick="wizNext(true)">Пропустить этот шаг</button>
-    </div>
-
-    <!-- Шаг 3: Пароль панели -->
-    <div class="wiz-step" id="wiz3">
-      <div class="wiz-icon"><svg class="ic ic-lg"><use href="#i-lock"/></svg></div>
-      <div class="wiz-title">Пароль панели управления</div>
-      <div class="wiz-desc">Смените стандартный <b>admin / admin</b> на свой.<br>Это защитит панель от посторонних.</div>
-      <div class="wiz-field">
-        <label>Логин</label>
-        <input class="inp" id="wizUser" type="text" placeholder="Минимум 5 символов" autocomplete="off" spellcheck="false" value="admin">
       </div>
       <div class="wiz-field">
-        <label>Новый пароль (мин. 8 символов)</label>
+        <label>Пароль Wi-Fi (не короче 8 символов)</label>
         <div class="pw-wrap">
-          <input class="inp" id="wizPass" type="password" placeholder="Минимум 8 символов" autocomplete="new-password">
+          <input class="inp" id="wizKey" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов" autocomplete="new-password">
+          <button class="pw-eye" type="button" onclick="togglePw('wizKey')"><svg class="ic"><use href="#i-eye"/></svg></button>
+        </div>
+      </div>
+
+      <div class="fr-sec">Пароль от этой страницы<button class="help-btn" type="button" onclick="helpShow('panel')" aria-label="Что это">?</button></div>
+      <div class="wiz-field">
+        <label>Новый пароль (логин остаётся ${ES_CUR_LOGIN})</label>
+        <div class="pw-wrap">
+          <input class="inp" id="wizPass" type="password" placeholder="Не короче 8 символов" autocomplete="new-password">
           <button class="pw-eye" type="button" onclick="togglePw('wizPass')"><svg class="ic"><use href="#i-eye"/></svg></button>
         </div>
       </div>
-      <div id="wizCredsErr" style="color:var(--bad);font-size:12px;display:none"></div>
-      <div class="wiz-actions">
-        <button class="btn secondary" type="button" onclick="wizPrev()"><svg class="ic"><use href="#i-chev-l"/></svg>Назад</button>
-        <button class="btn primary" type="button" onclick="wizNext()">Сохранить и завершить</button>
+
+      <div class="fr-sec">Интернет<button class="help-btn" type="button" onclick="helpShow('inet')" aria-label="Что это">?</button></div>
+      <div class="fr-inet ${FR_INET_CLASS}" id="frInet">${FR_INET_TXT}</div>
+      <button class="link-btn" type="button" id="frPppLink" onclick="frPppToggle()" style="margin:0">Провайдер выдал логин и пароль?</button>
+      <div id="wizWanPPP" style="display:none;flex-direction:column;gap:10px">
+        <div class="wiz-field"><label>Логин от провайдера (из договора)</label>
+          <input class="inp" id="wizPppUser" type="text" placeholder="Логин" autocomplete="off" spellcheck="false"></div>
+        <div class="wiz-field"><label>Пароль от провайдера</label>
+          <div class="pw-wrap"><input class="inp" id="wizPppPass" type="password" placeholder="Пароль" autocomplete="new-password">
+          <button class="pw-eye" type="button" onclick="togglePw('wizPppPass')"><svg class="ic"><use href="#i-eye"/></svg></button></div></div>
       </div>
-      <button class="wiz-skip" type="button" onclick="wizFinish(false)">Оставить admin/admin (небезопасно)</button>
+
+      <div class="fr-err" id="frErr"></div>
+      <div class="wiz-actions">
+        <button class="btn primary" type="button" onclick="frSave()">Сохранить</button>
+      </div>
+      <div class="fr-note">После сохранения Wi-Fi перезапустится: подключитесь к сети с новым названием и паролем. Страница роутера: <b>titan.lan</b></div>
+      <button class="wiz-skip" type="button" onclick="wizFinish(true)">Пропустить, настрою позже</button>
     </div>
+  </div>
+</div>
+
+<!-- ══ "?" help sheet ══ -->
+<div id="helpSheet" onclick="helpClose()">
+  <div class="help-box" onclick="event.stopPropagation()">
+    <div class="help-title" id="helpTitle"></div>
+    <div class="help-text" id="helpText"></div>
+    <button class="btn secondary" type="button" onclick="helpClose()">Понятно</button>
   </div>
 </div>
 
@@ -2953,7 +2932,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <button class="nav-close" type="button" onclick="menuClose()" aria-label="Закрыть"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="nav-items">
-      <button type="button" class="nav-home-btn" onclick="goHome()"><svg class="ic"><use href="#i-home"/></svg><span class="grow">Главное меню</span></button>
+      <button type="button" class="nav-home-btn" onclick="goHome()"><svg class="ic"><use href="#i-home"/></svg><span class="grow">Главная</span></button>
       <div class="nav-sep"></div>
       <span class="nav-section-label">Сервисы</span>
       <a class="primary" href="javascript:void(0)" onclick="menuBlank('${LINK_SUB}')"><svg class="ic"><use href="#i-card"/></svg><span class="grow">Подписка</span></a>
@@ -2967,7 +2946,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="nav-sep"></div>
       <button type="button" onclick="otaOpenMenu()"><svg class="ic"><use href="#i-upload"/></svg><span class="grow">Обновить роутер</span></button>
       <button type="button" onclick="advOpenMenu()"><svg class="ic"><use href="#i-gear"/></svg><span class="grow">Расширенные настройки</span></button>
-      <button type="button" onclick="menuClose();wizShow()"><svg class="ic"><use href="#i-wand"/></svg><span class="grow">Мастер настройки</span></button>
+      <button type="button" onclick="menuClose();wizShow()"><svg class="ic"><use href="#i-wand"/></svg><span class="grow">Первая настройка</span></button>
       <div class="nav-sep"></div>
       <button type="button" onclick="pact('logout')" style="color:var(--bad)"><svg class="ic"><use href="#i-logout"/></svg><span class="grow">Выйти</span></button>
       <div class="nav-sep" style="margin-top:auto"></div>
@@ -3004,132 +2983,77 @@ button.item:active{background:rgba(228,232,237,.05)}
 
   <!-- ── Верх: WAN + WiFi (главная страница) ── -->
   <div id="mainCards">
-  <div class="top-grid">
-    <div class="card">
-            <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-globe"/></svg></span>Настройки интернета</div>
-            <div class="info-row">
-              <span class="ir-label">Тип подключения</span>
-              <span class="ir-value"><span class="badge badge-ok">${ES_WAN}</span></span>
-            </div>
-
-            <div class="warn-box" id="wan-warn"></div>
-            <label>Тип подключения к интернету</label>
-            <select id="wan_proto" onchange="updateWanFields()">
-              <option value="dhcp" ${SEL_DHCP}>DHCP (автоматически)</option>
-              <option value="static" ${SEL_STATIC}>Статический IP</option>
-              <option value="pppoe" ${SEL_PPPOE}>PPPoE (логин и пароль)</option>
-              <option value="l2tp" ${SEL_L2TP}>L2TP</option>
-              <option value="pptp" ${SEL_PPTP}>PPTP</option>
-            </select>
-            <div id="static_fields" class="hidden">
-              <label>IP-адрес (выдан провайдером)</label>
-              <input id="static_ip" value="${ES_IP}" placeholder="Например: 192.168.1.100">
-              <label>Маска подсети</label>
-              <input id="static_mask" value="${ES_MASK}" placeholder="Например: 255.255.255.0">
-              <label>Шлюз (адрес роутера провайдера)</label>
-              <input id="static_gw" value="${ES_GW}" placeholder="Например: 192.168.1.1">
-              <label>DNS-сервер 1</label>
-              <input id="static_dns1" value="${ES_DNS1}" placeholder="Например: 8.8.8.8">
-              <label>DNS-сервер 2 (резервный)</label>
-              <input id="static_dns2" value="${ES_DNS2}" placeholder="Например: 8.8.4.4">
-            </div>
-            <div id="pppoe_fields" class="hidden">
-              <label>Логин PPPoE (из договора с провайдером)</label>
-              <input id="pppoe_user" value="${ES_USER}" placeholder="Введите логин">
-              <label>Пароль PPPoE (из договора с провайдером)</label>
-              <div class="pw-wrap">
-                <input id="pppoe_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
-                <button class="pw-eye" type="button" onclick="togglePw('pppoe_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
-              </div>
-            </div>
-            <div id="l2tp_fields" class="hidden">
-              <label>Адрес L2TP-сервера (IP или домен)</label>
-              <input id="l2tp_server" value="${ES_SERVER}" placeholder="Например: server.provider.ru">
-              <label>Логин L2TP</label>
-              <input id="l2tp_user" value="${ES_USER}" placeholder="Введите логин">
-              <label>Пароль L2TP</label>
-              <div class="pw-wrap">
-                <input id="l2tp_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
-                <button class="pw-eye" type="button" onclick="togglePw('l2tp_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
-              </div>
-            </div>
-            <div id="pptp_fields" class="hidden">
-              <label>Адрес PPTP-сервера (IP или домен)</label>
-              <input id="pptp_server" value="${ES_SERVER}" placeholder="Например: server.provider.ru">
-              <label>Логин PPTP</label>
-              <input id="pptp_user" value="${ES_USER}" placeholder="Введите логин">
-              <label>Пароль PPTP</label>
-              <div class="pw-wrap">
-                <input id="pptp_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
-                <button class="pw-eye" type="button" onclick="togglePw('pptp_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
-              </div>
-            </div>
-            <div class="row">
-              <button class="btn primary" style="flex:1" type="button" onclick="submitWan()"><svg class="ic"><use href="#i-check"/></svg>Сохранить</button>
-              <button class="btn danger" type="button" onclick="pact('reboot')" title="Перезагрузить роутер"><svg class="ic"><use href="#i-power"/></svg>Перезагрузить роутер</button>
-            </div>
-            <div class="debug-section" style="margin-top:8px">
-            <div class="debug-body" id="dbgBody" style="border:none;background:none;padding:0">
-              <div class="drow"><span class="drow-k">IP-адрес</span><span class="drow-v" id="dbg-ip">${ES_SYS_WAN_IP}</span></div>
-            </div>
-            </div><!-- /debug-section -->
-          </div>
-    <div class="card">
-            <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Настройки Wi-Fi</div>
-            <label>Название сети 2.4 ГГц</label>
-            <div style="display:flex;align-items:center;gap:0">
-              <span style="background:var(--s3);border:0;border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center">Titan-</span>
-              <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Название (напр: Home)" oninput="updateSsid24()">
-              <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
-            </div>
-            <label>Пароль Wi-Fi 2.4 ГГц — минимум 8 символов</label>
-            <div class="pw-wrap">
-              <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Минимум 8 символов">
-              <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
-            </div>
-            <label>Название сети 5 ГГц</label>
-            <div style="display:flex;align-items:center;gap:0">
-              <span style="background:var(--s3);border:0;border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center">Titan-</span>
-              <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Название (напр: Home_5G)" oninput="updateSsid5()">
-              <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
-            </div>
-            <label>Пароль Wi-Fi 5 ГГц — минимум 8 символов</label>
-            <div class="pw-wrap">
-              <input id="key_5" type="password" value="${ES_5_KEY}" placeholder="Минимум 8 символов">
-              <button class="pw-eye" type="button" onclick="togglePw('key_5')"><svg class="ic"><use href="#i-eye"/></svg></button>
-            </div>
-            <div class="row">
-              <button class="btn primary" style="flex:1" type="button" onclick="saveWifi()">
-                <svg class="ic"><use href="#i-check"/></svg>Сохранить Wi-Fi
-              </button>
-            </div>
-          </div>
+  <!-- Status: everything a user needs to know at a glance -->
+  <div class="card" style="margin-bottom:12px">
+    <div class="card-head">
+      <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-router"/></svg></span>Состояние</div>
+      <button class="help-btn" type="button" onclick="helpShow('status')" aria-label="Что это">?</button>
+    </div>
+    <div class="st-row"><span class="st-dot ${WAN_DOT_CLASS}"></span><span class="st-name">Интернет</span><span class="st-val">${ST_INET}</span><button class="help-btn" type="button" onclick="helpShow('inet')" aria-label="Что это">?</button></div>
+    <div class="st-row"><span class="st-dot ${BYPASS_DOT}"></span><span class="st-name">VPN</span><span class="st-val"><span id="bypass-label-card">${BYPASS_LABEL}</span><small>Сервер: ${ES_PW_CURRENT_LABEL}</small></span><button class="help-btn" type="button" onclick="helpShow('vpn')" aria-label="Что это">?</button></div>
+    <div class="st-row"><span class="st-dot ${YT_DOT}"></span><span class="st-name">YouTube</span><span class="st-val">${YT_TXT}</span><button class="help-btn" type="button" onclick="helpShow('yt')" aria-label="Что это">?</button></div>
+    <div class="st-row"><span class="st-dot ${DC_DOT}"></span><span class="st-name">Discord</span><span class="st-val">${DC_TXT}</span><button class="help-btn" type="button" onclick="helpShow('yt')" aria-label="Что это">?</button></div>
+    <div class="st-row"><span class="st-dot ${SUB_DOT}"></span><span class="st-name">Подписка</span><span class="st-val">${ST_SUB}</span><button class="help-btn" type="button" onclick="helpShow('sub')" aria-label="Что это">?</button></div>
+    <div class="info-hint warn" id="bypass-desc"${BYPASS_DESC:+ style="display:flex"}${BYPASS_DESC:- style="display:none"}>${BYPASS_DESC}</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" style="flex:1" type="button" onclick="menuBlank('${LINK_SUB}')"><svg class="ic"><use href="#i-card"/></svg>Продлить подписку</button>
+      <button class="btn secondary" style="flex:1" type="button" onclick="pact('zapret_search')"><svg class="ic"><use href="#i-search"/></svg>Найти обход заново</button>
+    </div>
   </div>
 
-  <!-- ── VPN и сервер (главный экран) ── -->
-  <div class="card" style="margin-top:4px">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-      <span class="card-title" style="margin:0"><span class="ic-box"><svg class="ic"><use href="#i-shield"/></svg></span>VPN и сервер</span>
-      <span id="bypass-label-card" class="badge badge-${BYPASS_DOT}">${BYPASS_LABEL}</span>
-    </div>
-    <div class="info-hint warn" id="bypass-desc"${BYPASS_DESC:+ style="display:flex"}${BYPASS_DESC:- style="display:none"}>${BYPASS_DESC}</div>
-    <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <div style="flex:1;min-width:130px">
-        <div style="font-size:11px;color:var(--dim);margin-bottom:6px;font-weight:600">ПЕРЕКЛЮЧИТЬ</div>
-        <button class="btn secondary" style="width:100%" id="bypassBtn" type="button" onclick="pact('${BYPASS_ACT}')">${BYPASS_BTN}</button>
+  <div class="top-grid">
+    <!-- Wi-Fi: one network on both bands unless the user splits them -->
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
+        <button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button>
       </div>
-      <div style="flex:2;min-width:200px">
-        <div style="font-size:11px;color:var(--dim);margin-bottom:4px;font-weight:600">АКТИВНЫЙ СЕРВЕР: <span style="color:var(--txt);font-weight:700">${ES_PW_CURRENT_LABEL}</span></div>
-        <select id="pw_node">${PW_OPTIONS}</select>
-        <div class="row" style="margin-top:8px">
-          <button class="btn secondary" type="button" onclick="pingNodes()" id="pingBtn" title="URL Test — проверка соединения с каждым сервером"><svg class="ic"><use href="#i-gauge"/></svg>URL Test</button>
-          <button class="btn primary" style="flex:1" type="button" onclick="pact('pw_change_node',{pw_node:g('pw_node').value})">Применить</button>
+      <label>Название сети</label>
+      <div style="display:flex;align-items:center;gap:0">
+        <span class="ssid-pfx">Titan-</span>
+        <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
+        <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
+      </div>
+      <label>Пароль (не короче 8 символов)</label>
+      <div class="pw-wrap">
+        <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов">
+        <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
+      </div>
+      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Отдельная сеть для 5 ГГц</button>
+      <div id="wifi5Box" style="display:none">
+        <label>Название сети 5 ГГц</label>
+        <div style="display:flex;align-items:center;gap:0">
+          <span class="ssid-pfx">Titan-</span>
+          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" oninput="updateSsid5()">
+          <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
         </div>
-        <div id="ping-status" style="font-size:11px;color:var(--dim);text-align:center;margin-top:6px;min-height:16px"></div>
-        <div style="font-size:12px;color:var(--dim);margin-top:10px;line-height:1.7">
-          YouTube: <b style="color:var(--txt)">${YT_TXT}</b> · Discord: <b style="color:var(--txt)">${DC_TXT}</b>${SUB_EXPIRE_HTML}
-          <div><a href="javascript:void(0)" onclick="pact('zapret_search')" style="color:var(--acc-on);font-weight:700;text-decoration:none">Найти обход заново</a></div>
+        <label>Пароль 5 ГГц</label>
+        <div class="pw-wrap">
+          <input id="key_5" type="password" value="${ES_5_KEY}" placeholder="Не короче 8 символов">
+          <button class="pw-eye" type="button" onclick="togglePw('key_5')"><svg class="ic"><use href="#i-eye"/></svg></button>
         </div>
+      </div>
+      <div class="row">
+        <button class="btn primary" style="flex:1" type="button" onclick="saveWifi()"><svg class="ic"><use href="#i-check"/></svg>Сохранить Wi-Fi</button>
+      </div>
+    </div>
+
+    <!-- VPN server and the on/off switch -->
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-shield"/></svg></span>Сервер VPN</div>
+        <button class="help-btn" type="button" onclick="helpShow('server')" aria-label="Что это">?</button>
+      </div>
+      <label>Сейчас: <b style="color:var(--txt)">${ES_PW_CURRENT_LABEL}</b></label>
+      <select id="pw_node">${PW_OPTIONS}</select>
+      <div class="row" style="margin-top:8px">
+        <button class="btn secondary" type="button" onclick="pingNodes()" id="pingBtn" title="Проверить, какие серверы отвечают"><svg class="ic"><use href="#i-gauge"/></svg>Проверить</button>
+        <button class="btn primary" style="flex:1" type="button" onclick="pact('pw_change_node',{pw_node:g('pw_node').value})">Применить</button>
+      </div>
+      <div id="ping-status" style="font-size:11px;color:var(--dim);text-align:center;margin-top:6px;min-height:16px"></div>
+      <div class="card-head" style="margin:12px 0 0">
+        <button class="btn secondary" style="flex:1" id="bypassBtn" type="button" onclick="pact('${BYPASS_ACT}')">${BYPASS_BTN}</button>
+        <button class="help-btn" type="button" onclick="helpShow('vpnoff')" aria-label="Что это">?</button>
       </div>
     </div>
   </div>
@@ -3142,7 +3066,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         <span class="adv-icon"><svg class="ic"><use href="#i-gear"/></svg></span>
         <div>
           <div class="adv-title">Расширенные настройки</div>
-          <div class="adv-sub">Гостевая сеть · Доступ · Обновление · Трафик</div>
+          <div class="adv-sub">Провайдер · Гостевая сеть · Пароль · Обновление · Трафик</div>
         </div>
       </div>
       <div class="adv-arr" id="advArr"><svg class="ic"><use href="#i-chev-d"/></svg></div>
@@ -3221,8 +3145,87 @@ button.item:active{background:rgba(228,232,237,.05)}
       </div>
     </div>
     <div class="acc">
+        <div class="acc-hdr" onclick="accToggle(this)" data-id="wan">
+          <span class="acc-title"><svg class="ic"><use href="#i-globe"/></svg>Подключение к провайдеру<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('wan')" aria-label="Что это">?</button></span>
+          <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
+        </div>
+        <div class="acc-body" id="acc-wan" style="display:none">
+          <div class="acc-inner">
+    <div class="card">
+            <div class="card-head"><div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-globe"/></svg></span>Подключение к провайдеру</div><button class="help-btn" type="button" onclick="helpShow('wan')" aria-label="Что это">?</button></div>
+            <div class="info-row">
+              <span class="ir-label">Тип подключения</span>
+              <span class="ir-value"><span class="badge badge-ok">${ES_WAN}</span></span>
+            </div>
+
+            <div class="warn-box" id="wan-warn"></div>
+            <label>Тип подключения к интернету</label>
+            <select id="wan_proto" onchange="updateWanFields()">
+              <option value="dhcp" ${SEL_DHCP}>DHCP (автоматически)</option>
+              <option value="static" ${SEL_STATIC}>Статический IP</option>
+              <option value="pppoe" ${SEL_PPPOE}>PPPoE (логин и пароль)</option>
+              <option value="l2tp" ${SEL_L2TP}>L2TP</option>
+              <option value="pptp" ${SEL_PPTP}>PPTP</option>
+            </select>
+            <div id="static_fields" class="hidden">
+              <label>IP-адрес (выдан провайдером)</label>
+              <input id="static_ip" value="${ES_IP}" placeholder="Например: 192.168.1.100">
+              <label>Маска подсети</label>
+              <input id="static_mask" value="${ES_MASK}" placeholder="Например: 255.255.255.0">
+              <label>Шлюз (адрес роутера провайдера)</label>
+              <input id="static_gw" value="${ES_GW}" placeholder="Например: 192.168.1.1">
+              <label>DNS-сервер 1</label>
+              <input id="static_dns1" value="${ES_DNS1}" placeholder="Например: 8.8.8.8">
+              <label>DNS-сервер 2 (резервный)</label>
+              <input id="static_dns2" value="${ES_DNS2}" placeholder="Например: 8.8.4.4">
+            </div>
+            <div id="pppoe_fields" class="hidden">
+              <label>Логин PPPoE (из договора с провайдером)</label>
+              <input id="pppoe_user" value="${ES_USER}" placeholder="Введите логин">
+              <label>Пароль PPPoE (из договора с провайдером)</label>
+              <div class="pw-wrap">
+                <input id="pppoe_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
+                <button class="pw-eye" type="button" onclick="togglePw('pppoe_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <div id="l2tp_fields" class="hidden">
+              <label>Адрес L2TP-сервера (IP или домен)</label>
+              <input id="l2tp_server" value="${ES_SERVER}" placeholder="Например: server.provider.ru">
+              <label>Логин L2TP</label>
+              <input id="l2tp_user" value="${ES_USER}" placeholder="Введите логин">
+              <label>Пароль L2TP</label>
+              <div class="pw-wrap">
+                <input id="l2tp_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
+                <button class="pw-eye" type="button" onclick="togglePw('l2tp_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <div id="pptp_fields" class="hidden">
+              <label>Адрес PPTP-сервера (IP или домен)</label>
+              <input id="pptp_server" value="${ES_SERVER}" placeholder="Например: server.provider.ru">
+              <label>Логин PPTP</label>
+              <input id="pptp_user" value="${ES_USER}" placeholder="Введите логин">
+              <label>Пароль PPTP</label>
+              <div class="pw-wrap">
+                <input id="pptp_pass" type="password" value="${ES_PASS}" placeholder="Введите пароль">
+                <button class="pw-eye" type="button" onclick="togglePw('pptp_pass')"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <div class="row">
+              <button class="btn primary" style="flex:1" type="button" onclick="submitWan()"><svg class="ic"><use href="#i-check"/></svg>Сохранить</button>
+              <button class="btn danger" type="button" onclick="pact('reboot')" title="Перезагрузить роутер"><svg class="ic"><use href="#i-power"/></svg>Перезагрузить роутер</button>
+            </div>
+            <div class="debug-section" style="margin-top:8px">
+            <div class="debug-body" id="dbgBody" style="border:none;background:none;padding:0">
+              <div class="drow"><span class="drow-k">IP-адрес</span><span class="drow-v" id="dbg-ip">${ES_SYS_WAN_IP}</span></div>
+            </div>
+            </div><!-- /debug-section -->
+          </div>
+          </div>
+        </div>
+    </div>
+    <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="guest">
-          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Гостевая сеть и родительский контроль</span>
+          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Гостевая сеть и родительский контроль<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('guest')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-guest" style="display:none">
@@ -3297,7 +3300,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="access">
-          <span class="acc-title"><svg class="ic"><use href="#i-lock"/></svg>Доступ к панели управления</span>
+          <span class="acc-title"><svg class="ic"><use href="#i-lock"/></svg>Доступ к панели управления<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('access')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-access" style="display:none">
@@ -3323,7 +3326,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="update">
-          <span class="acc-title"><svg class="ic"><use href="#i-download"/></svg>Обновление прошивки</span>
+          <span class="acc-title"><svg class="ic"><use href="#i-download"/></svg>Обновление прошивки<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('update')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-update" style="display:none">
@@ -3353,7 +3356,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       </div>
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="stats">
-          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик и устройства</span>
+          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик и устройства<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('stats')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-stats" style="display:none">
@@ -3440,6 +3443,12 @@ function clearFldErrs(){
 
 function saveWifi(){
   clearFldErrs();
+  var _b5 = g('wifi5Box');
+  if(_b5 && _b5.style.display === 'none'){
+    if(g('ssid_5_suffix') && g('ssid_24_suffix')) g('ssid_5_suffix').value = g('ssid_24_suffix').value;
+    if(g('key_5') && g('key_24')) g('key_5').value = g('key_24').value;
+    updateSsid5();
+  }
   var suf24El = g('ssid_24_suffix');
   var suf24 = suf24El ? suf24El.value.trim() : '';
   if(!suf24){ showFldErr('ssid_24_suffix','Название сети не может быть пустым'); return; }
@@ -4273,6 +4282,72 @@ function wizFinish(skip){
   document.body.appendChild(f); f.submit();
 }
 
+// ── "?" help ─────────────────────────────────────────────────
+var HELP = {
+  status: ['Состояние', '<p>Здесь видно, всё ли работает.</p><p><b>Зелёная точка</b> — всё в порядке. <b>Жёлтая</b> — роутер сейчас что-то проверяет, ждать ничего не нужно. <b>Красная</b> — нужна ваша помощь: нажмите «?» в этой строке, там написано, что делать.</p>'],
+  inet: ['Интернет', '<p>Интернет приходит от провайдера по кабелю, вставленному в порт <b>WAN</b> роутера. Обычно всё настраивается само.</p><p>Если интернета нет: проверьте кабель и перезагрузите роутер. Если провайдер выдал логин и пароль, введите их в разделе <b>Расширенные настройки → Подключение к провайдеру</b>.</p>'],
+  vpn: ['VPN', '<p>Роутер сам решает, как открыть каждый сайт. Сайты, заблокированные в России, идут через VPN-сервер, остальные — напрямую, на полной скорости.</p><p>Это работает для всех устройств в вашей сети Wi-Fi: на телефоны и компьютеры ничего устанавливать не нужно. Если на устройстве включён свой VPN, его лучше выключить.</p>'],
+  server: ['Сервер VPN', '<p>В режиме <b>«Авто»</b> роутер сам выбирает самый быстрый сервер и переходит на другой, если этот перестал отвечать. Это лучший вариант почти всегда.</p><p>Выбирать страну вручную стоит, только если какому-то сайту нужна определённая страна. Кнопка <b>«Проверить»</b> показывает, какие серверы сейчас отвечают и как быстро.</p>'],
+  yt: ['YouTube и Discord', '<p>Провайдеры в России замедляют YouTube и Discord. Роутер сам подбирает способ обойти замедление и пускает их напрямую — так быстрее и стабильнее.</p><p>Если обход перестал работать, сервис через несколько минут сам переходит на VPN, а роутер в фоне ищет новый способ. <b>«Найти обход заново»</b> запускает поиск сразу, он занимает до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
+  sub: ['Подписка', '<p>Подписка даёт доступ к VPN, а также к YouTube и Discord. Продлить её можно в Telegram-боте по кнопке <b>«Продлить подписку»</b>.</p><p>После оплаты роутер включится сам в течение нескольких минут, перезагружать ничего не нужно. Обычный интернет работает и без подписки.</p>'],
+  wifi: ['Wi-Fi', '<p>Название и пароль вашей домашней сети. Сеть работает сразу на двух частотах: 2,4 ГГц бьёт дальше, 5 ГГц быстрее, устройство выбирает подходящую само.</p><p>Название пишется латиницей. После сохранения Wi-Fi перезапустится, и устройства нужно будет подключить заново с новым паролем.</p><p>Отдельная сеть для 5 ГГц нужна редко — например, если старое устройство не может подключиться к общей.</p>'],
+  panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера от посторонних. Логин остаётся прежним (обычно <b>admin</b>).</p><p>Если забудете пароль, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским, а логин и пароль станут admin / admin.</p>'],
+  vpnoff: ['Выключить VPN', '<p>Выключает VPN для всей сети: заблокированные сайты перестанут открываться, а YouTube и Discord останутся без обхода замедления.</p><p>Нужно редко — например, если какой-то сайт или игра работает только без VPN. Включить обратно можно этой же кнопкой.</p>'],
+  wan: ['Подключение к провайдеру', '<p>Почти всегда подходит <b>DHCP (автоматически)</b>.</p><p><b>PPPoE</b>, <b>L2TP</b> или <b>PPTP</b> выбирают, если в договоре с провайдером указаны логин и пароль. <b>Статический IP</b> — если провайдер выдал постоянный адрес.</p><p>Не уверены — оставьте DHCP или уточните у провайдера.</p>'],
+  guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней идёт напрямую, без VPN, а к вашим устройствам из неё доступа нет.</p>'],
+  access: ['Доступ к панели', '<p>Здесь меняются логин и пароль от этой страницы. Если забудете их, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским.</p>'],
+  update: ['Обновление прошивки', '<p>Отсюда устанавливается новая версия прошивки роутера. Настройки, Wi-Fi и подписка при обновлении сохраняются.</p><p>Обновление занимает несколько минут. В это время не выключайте роутер из розетки.</p>'],
+  stats: ['Трафик и устройства', '<p>Сколько данных прошло через роутер с последнего включения и какие устройства сейчас подключены к сети.</p>']
+};
+function helpShow(k){
+  var h = HELP[k]; if(!h) return;
+  g('helpTitle').textContent = h[0];
+  g('helpText').innerHTML = h[1];
+  g('helpSheet').classList.add('on');
+}
+function helpClose(){ g('helpSheet').classList.remove('on'); }
+
+// ── Wi-Fi: one network or a separate 5 GHz one ──────────────
+var ATL_WIFI5_SEP = '${WIFI5_SEPARATE}';
+function wifi5Toggle(force){
+  var b = g('wifi5Box'), l = g('wifi5Link'); if(!b) return;
+  var on = (typeof force === 'boolean') ? force : (b.style.display === 'none');
+  b.style.display = on ? '' : 'none';
+  if(l) l.textContent = on ? 'Одна сеть на обе частоты' : 'Отдельная сеть для 5 ГГц';
+}
+
+// ── First run: one screen ────────────────────────────────────
+var ATL_CUR_LOGIN = '${ES_CUR_LOGIN}';
+function frPppToggle(){
+  var b = g('wizWanPPP'); if(!b) return;
+  b.style.display = (b.style.display === 'none') ? 'flex' : 'none';
+}
+function frErr(t){ var e = g('frErr'); if(e){ e.textContent = t; e.style.display = t ? 'block' : 'none'; } }
+function frSave(){
+  var name = (g('wizSsid').value || '').trim();
+  var key = g('wizKey').value || '';
+  var pass = g('wizPass').value || '';
+  if(!name){ frErr('Введите название сети.'); return; }
+  if(hasCyrillic(name) || !isAscii(name)){ frErr('Название сети: только латинские буквы, цифры и знаки.'); return; }
+  if(name.length > 26){ frErr('Название сети: не длиннее 26 символов.'); return; }
+  if(key.length < 8 || !isAsciiNoSpace(key)){ frErr('Пароль Wi-Fi: не короче 8 символов, латиницей, без пробелов.'); return; }
+  if(pass.length < 8 || !isAsciiNoSpace(pass)){ frErr('Пароль от страницы: не короче 8 символов, латиницей, без пробелов.'); return; }
+  var f = {action:'setup_wizard', ssid_24:'Titan-'+name, key_24:key, ssid_5:'Titan-'+name, key_5:key, new_user:ATL_CUR_LOGIN, new_pass:pass};
+  var ppp = g('wizWanPPP');
+  if(ppp && ppp.style.display !== 'none'){
+    var u = (g('wizPppUser').value || '').trim(), pp = g('wizPppPass').value || '';
+    if(u || pp){
+      if(!u || !pp){ frErr('Введите и логин, и пароль от провайдера.'); return; }
+      f.wan_proto = 'pppoe'; f.pppoe_user = u; f.pppoe_pass = pp;
+    }
+  }
+  frErr('');
+  try{ sessionStorage.setItem('atlWizDone','1'); }catch(e){}
+  var fm = document.createElement('form'); fm.method = 'POST'; fm.action = '/cgi-bin/panel';
+  Object.keys(f).forEach(function(k){ var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = f[k]; fm.appendChild(i); });
+  document.body.appendChild(fm); fm.submit();
+}
+
 // ── Init ──────────────────────────────────────────────────────
 window.addEventListener('load', function(){
   if(ATL_SETUP_DONE !== '1'){
@@ -4290,6 +4365,8 @@ window.addEventListener('load', function(){
     cards[i].style.animationFillMode = 'both';
   }
   initSsidFields();
+  if(ATL_WIFI5_SEP === '1') wifi5Toggle(true);
+  if(ATL_SETUP_DONE !== '1'){ var _fi = g('frInet'); if(_fi && _fi.classList.contains('bad')) frPppToggle(); }
   // Статус обновления отрисован сервером в data-атрибутах — расшифровываем
   // теми же строками, что потом придут из опроса.
   var _otaEl = g('ota-status');
