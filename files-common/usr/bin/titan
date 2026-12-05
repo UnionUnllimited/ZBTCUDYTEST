@@ -17,6 +17,7 @@
 #    titan watch                      cron health check (every 2 min)
 #    titan post-start                 run by procd after xray starts
 #    titan net-up | net-down | net-check   nftables + policy routing
+#    titan device list | set <mac> <normal|ytvpn|novpn> [name]
 # ═══════════════════════════════════════════════════════════════════
 
 set -u
@@ -32,6 +33,8 @@ NFQWS=/usr/bin/nfqws
 API=127.0.0.1:10085
 METRICS=http://127.0.0.1:10086/debug/vars
 TPROXY_PORT=12345
+TPROXY_VPN=12346
+TPROXY_DIRECT=12347
 DNS_PORT=5300
 QNUM=200
 MARK_TPROXY=0x1000
@@ -334,6 +337,8 @@ net_up() {
 	nft -f - <<-EOF
 	table ip titan {
 		set proxy4 { type ipv4_addr; flags interval; auto-merge; }
+		set dev_vpn4 { type ipv4_addr; }
+		set dev_direct4 { type ipv4_addr; }
 		set bypass4 {
 			type ipv4_addr; flags interval; auto-merge;
 			elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
@@ -341,6 +346,7 @@ net_up() {
 		}
 		chain dns_pre {
 			type nat hook prerouting priority dstnat - 5; policy accept;
+			iifname "$LAN_IF" ip saddr @dev_direct4 return
 			iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 redirect to :$DNS_PORT
 		}
 		chain dns_out {
@@ -354,6 +360,10 @@ net_up() {
 			meta mark & $MARK_XRAY == $MARK_XRAY return
 			ip daddr @bypass4 return
 			$_quic_skip
+			ip saddr @dev_direct4 ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_DIRECT accept
+			ip saddr @dev_direct4 return
+			ip saddr @dev_vpn4 ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_VPN accept
+			ip saddr @dev_vpn4 ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_VPN accept
 			ip daddr 198.18.0.0/15 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 			ip daddr @proxy4 meta l4proto { tcp, udp } meta mark set meta mark | $MARK_TPROXY tproxy to 127.0.0.1:$TPROXY_PORT accept
 		}
@@ -382,6 +392,7 @@ net_up() {
 	ip route replace local 0.0.0.0/0 dev lo table $RT_TABLE
 	load_proxy4
 	load_bypass_nodes
+	devices_sync
 	zq_rules
 	return 0
 }
@@ -414,6 +425,78 @@ net_check() {
 	lock_free net
 	[ -z "$_fixed" ] || log "net: restored$_fixed"
 	return 0
+}
+
+# ── Per-device modes ─────────────────────────────────────────────
+# A TV whose YouTube app gets nothing from the bypass (Tizen, webOS)
+# can have YouTube and Discord through VPN ("ytvpn"); a device can also
+# stay out of VPN entirely ("novpn": plain DNS, every site direct).
+# Devices are kept by MAC in uci; their current addresses go into nft
+# sets, refreshed by every watch run, so a new DHCP lease follows them.
+dev_ip() { # mac -> current IPv4, from the leases or the neighbour table
+	local _m _ip
+	_m="$(echo "$1" | tr 'A-F' 'a-f')"
+	_ip="$(awk -v m="$_m" 'tolower($2) == m {print $3; exit}' /tmp/dhcp.leases 2>/dev/null)"
+	[ -n "$_ip" ] || _ip="$(awk -v m="$_m" 'NR > 1 && tolower($4) == m && $3 == "0x2" {print $1; exit}' /proc/net/arp 2>/dev/null)"
+	echo "$_ip"
+}
+
+dev_sections() { uci -q show titan | sed -n 's/^titan\.\([^.=]*\)=device$/\1/p'; }
+
+devices_sync() {
+	local _sec _ip _v _d
+	nft list table ip titan >/dev/null 2>&1 || return 0
+	: > "$RUN/dev_vpn"; : > "$RUN/dev_direct"
+	for _sec in $(dev_sections); do
+		_ip="$(dev_ip "$(uci -q get "titan.$_sec.mac")")"
+		[ -n "$_ip" ] || continue
+		case "$(uci -q get "titan.$_sec.mode")" in
+		ytvpn) echo "$_ip" >> "$RUN/dev_vpn" ;;
+		novpn) echo "$_ip" >> "$RUN/dev_direct" ;;
+		esac
+	done
+	_v="$(sort -u "$RUN/dev_vpn" | tr '\n' ',' | sed 's/,$//')"
+	_d="$(sort -u "$RUN/dev_direct" | tr '\n' ',' | sed 's/,$//')"
+	{
+		echo "flush set ip titan dev_vpn4"
+		echo "flush set ip titan dev_direct4"
+		[ -n "$_v" ] && echo "add element ip titan dev_vpn4 { $_v }"
+		[ -n "$_d" ] && echo "add element ip titan dev_direct4 { $_d }"
+	} | nft -f - 2>>"$RUN/titan.log" || log "nft: device sets failed"
+	return 0
+}
+
+cmd_device() { # list | set <mac> <normal|ytvpn|novpn> [name]
+	local _mac _mode _sec _first
+	case "${1:-list}" in
+	list)
+		printf '['; _first=1
+		for _sec in $(dev_sections); do
+			[ $_first = 1 ] || printf ','; _first=0
+			printf '{"mac":"%s","mode":"%s","name":"%s","ip":"%s"}' \
+				"$(uci -q get "titan.$_sec.mac")" "$(uci -q get "titan.$_sec.mode")" \
+				"$(uci -q get "titan.$_sec.name" | tr -d '"\\')" "$(dev_ip "$(uci -q get "titan.$_sec.mac")")"
+		done
+		printf ']\n' ;;
+	set)
+		_mac="$(echo "${2:-}" | tr 'A-F' 'a-f')"; _mode="${3:-}"
+		echo "$_mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { echo "bad mac"; return 1; }
+		case "$_mode" in normal|ytvpn|novpn) ;; *) echo "bad mode"; return 1 ;; esac
+		_sec="dev_$(echo "$_mac" | tr -d ':')"
+		if [ "$_mode" = normal ]; then
+			uci -q delete "titan.$_sec"
+		else
+			uci -q set "titan.$_sec=device"
+			uci -q set "titan.$_sec.mac=$_mac"
+			uci -q set "titan.$_sec.mode=$_mode"
+			[ -n "${4:-}" ] && uci -q set "titan.$_sec.name=$4"
+		fi
+		uci -q commit titan
+		devices_sync
+		log "device $_mac: $_mode" ;;
+	*)
+		echo "usage: titan device list | set <mac> <normal|ytvpn|novpn> [name]"; return 1 ;;
+	esac
 }
 
 load_proxy4() {
@@ -978,6 +1061,7 @@ cmd_watch() {
 			net_up && rm -f "$RUN/failopen" && log "watch: recovered, tunnel back on"
 		else
 			net_check
+			devices_sync
 		fi
 	else
 		_f=$(( $(cat "$RUN/dns_fail" 2>/dev/null || echo 0) + 1 ))
@@ -1198,6 +1282,8 @@ post-start)
 	fi ;;
 net-up)
 	net_up ;;
+device)
+	shift; cmd_device "$@" ;;
 net-check)
 	# From the iface hotplug: only while the tunnel is meant to be on.
 	settle_mark

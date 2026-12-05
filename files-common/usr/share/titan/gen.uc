@@ -22,6 +22,10 @@ const UNPAID   = ARGV[5] || 'Router_Telegram';
 
 const MARK_XRAY   = 8192;          // 0x2000, skipped by the nft rules
 const TPROXY_PORT = 12345;
+// Per-device modes (see "titan device"): nft sends such devices to their
+// own inbound, so a change of mode never needs a new config.
+const TPROXY_VPN    = 12346;          // YouTube and Discord through VPN
+const TPROXY_DIRECT = 12347;          // no VPN at all
 const DNS_PORT    = 5300;
 const API_ADDR    = '127.0.0.1:10085';
 const METRICS     = '127.0.0.1:10086';
@@ -572,6 +576,7 @@ for (let a in DNS_UP)
 let rules = [
 	{ inboundTag: [ 'dns-in' ], outboundTag: 'dns-out' },
 	{ inboundTag: [ 'dns-internal' ], outboundTag: 'direct' },
+	{ inboundTag: [ 'tproxy-direct' ], outboundTag: 'direct' },
 	{ ip: [ '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16' ],
 	  outboundTag: 'direct' }
 ];
@@ -581,10 +586,19 @@ push(rules, { protocol: [ 'bittorrent' ], outboundTag: 'direct' });
 if (length(direct_list))
 	push(rules, { domain: direct_list, outboundTag: 'direct' });
 push(rules,
+	{ inboundTag: [ 'tproxy-vpn' ],
+	  domain: sort(keys(svc_sets.youtube)).concat(sort(keys(svc_sets.discord))), balancerTag: 'auto' },
 	{ ruleTag: 'yt', domain: sort(keys(svc_sets.youtube)), balancerTag: 'yt' },
 	{ ruleTag: 'dc', domain: sort(keys(svc_sets.discord)), balancerTag: 'dc' },
 	{ network: 'tcp,udp', balancerTag: 'auto' }
 );
+
+let tproxy_in = (tag, port) => ({
+	tag, listen: '0.0.0.0', port, protocol: 'dokodemo-door',
+	settings: { network: 'tcp,udp', followRedirect: true },
+	streamSettings: { sockopt: { tproxy: 'tproxy' } },
+	sniffing: { enabled: true, destOverride: [ 'fakedns', 'http', 'tls', 'quic' ], routeOnly: false }
+});
 
 let balancer = (tag) => ({
 	tag, selector: [ 'p-' ], strategy: { type: 'leastPing' }, fallbackTag: 'p-1'
@@ -599,12 +613,9 @@ let cfg = {
 	dns: { tag: 'dns-internal', queryStrategy: 'UseIPv4', servers: dns_servers },
 	fakedns: [ { ipPool: FAKE_POOL, poolSize: 65535 } ],
 	inbounds: [
-		{
-			tag: 'tproxy', listen: '0.0.0.0', port: TPROXY_PORT, protocol: 'dokodemo-door',
-			settings: { network: 'tcp,udp', followRedirect: true },
-			streamSettings: { sockopt: { tproxy: 'tproxy' } },
-			sniffing: { enabled: true, destOverride: [ 'fakedns', 'http', 'tls', 'quic' ], routeOnly: false }
-		},
+		tproxy_in('tproxy', TPROXY_PORT),
+		tproxy_in('tproxy-vpn', TPROXY_VPN),
+		tproxy_in('tproxy-direct', TPROXY_DIRECT),
 		{
 			tag: 'dns-in', listen: '0.0.0.0', port: DNS_PORT, protocol: 'dokodemo-door',
 			settings: { address: DNS_PLAIN, port: 53, network: 'tcp,udp' }

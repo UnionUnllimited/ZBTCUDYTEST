@@ -1320,7 +1320,8 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
       grep -qi "$ip " /proc/net/arp 2>/dev/null && ACTIVE="true"
       [ "$FIRST" = "1" ] && FIRST=0 || printf ',' >> "$TMP_DEV"
       name="${name:-Unknown}"
-      printf '{"ip":"%s","mac":"%s","name":"%s","active":%s}'         "$ip" "$mac" "$name" "$ACTIVE" >> "$TMP_DEV"
+      MODE="$(uci -q get "titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':').mode")"
+      printf '{"ip":"%s","mac":"%s","name":"%s","active":%s,"mode":"%s"}'         "$ip" "$mac" "$name" "$ACTIVE" "${MODE:-normal}" >> "$TMP_DEV"
     done < /tmp/dhcp.leases
   fi
   # Добавляем из ARP то, чего нет в leases
@@ -1328,7 +1329,8 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
     awk 'NR>1 && $4!="00:00:00:00:00:00" && $3=="0x2" {print $1,$4}' /proc/net/arp |     while IFS=' ' read -r ip mac; do
       grep -q "$mac" /tmp/dhcp.leases 2>/dev/null && continue
       [ "$FIRST" = "1" ] && FIRST=0 || printf ',' >> "$TMP_DEV"
-      printf '{"ip":"%s","mac":"%s","name":"Unknown","active":true}' "$ip" "$mac" >> "$TMP_DEV"
+      MODE="$(uci -q get "titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':').mode")"
+      printf '{"ip":"%s","mac":"%s","name":"Unknown","active":true,"mode":"%s"}' "$ip" "$mac" "${MODE:-normal}" >> "$TMP_DEV"
     done
   fi
   printf ']}' >> "$TMP_DEV"
@@ -1808,6 +1810,17 @@ REBOOTPAGE
     # config, which takes longer than uhttpd waits for a CGI.
     ( setsid /usr/bin/titan update sub force </dev/null >/dev/null 2>&1 & )
     redir "Обновление запущено в фоне. Займёт 15–60 сек." "" ""
+    ;;
+  device_mode)
+    dm_mac="$(printf "%s" "${FORM_mac:-}" | strip_newlines | tr 'A-F' 'a-f')"
+    dm_mode="$(printf "%s" "${FORM_mode:-}" | strip_newlines)"
+    dm_name="$(printf "%s" "${FORM_name:-}" | strip_newlines | tr -cd 'A-Za-z0-9._ -' | head -c 40)"
+    /usr/bin/titan device set "$dm_mac" "$dm_mode" "$dm_name" >/dev/null 2>&1 || redir "" "Не удалось сохранить режим устройства." ""
+    case "$dm_mode" in
+      ytvpn) redir "Готово: YouTube и Discord на этом устройстве идут через VPN. Перезапустите на нём приложение YouTube." "" "" ;;
+      novpn) redir "Готово: это устройство работает без VPN." "" "" ;;
+      *) redir "Готово: устройство работает как обычно." "" "" ;;
+    esac
     ;;
   zapret_search)
     pw_exists || redir "" "VPN не настроен." ""
@@ -2668,6 +2681,10 @@ input::placeholder{color:var(--dim)}
 .ssid-row .ssid-pfx{min-height:46px;border:1px solid transparent;box-sizing:border-box}
 .ssid-row input{flex:1;min-width:0;margin:0 !important;border-radius:0 var(--rs) var(--rs) 0 !important}
 .link-btn{background:none;border:0;padding:0;margin:10px 0 0;font:inherit;font-size:13px;font-weight:600;color:var(--acc-on);cursor:pointer;text-align:left}
+.dev-row{display:flex;flex-direction:column;gap:8px;padding:12px 0;position:relative}
+.dev-row + .dev-row::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:rgba(228,232,237,.08)}
+[data-theme="light"] .dev-row + .dev-row::before{background:rgba(14,17,22,.08)}
+.dev-row select{min-height:40px;padding:8px 12px;font-size:15px}
 /* First-run screen */
 .fr-how{display:flex;flex-direction:column;gap:10px;background:var(--s2);border-radius:var(--rs);padding:14px}
 .fr-item{display:flex;gap:10px;font-size:13.5px;line-height:1.5;color:var(--mut)}
@@ -3062,6 +3079,17 @@ button.item:active{background:rgba(228,232,237,.05)}
       </div>
     </div>
   </div>
+
+  <!-- Devices: per-device VPN mode -->
+  <div class="card" id="devCard" style="margin-top:12px">
+    <div class="card-head">
+      <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-device"/></svg></span>Устройства</div>
+      <span style="display:flex;align-items:center"><span id="dev-count" style="font-size:12px;color:var(--dim)"></span><button class="help-btn" type="button" onclick="helpShow('devices')" aria-label="Что это">?</button></span>
+    </div>
+    <div id="devList" style="display:grid;gap:0">
+      <div style="color:var(--dim);font-size:13px;padding:8px 0">Загрузка…</div>
+    </div>
+  </div>
   </div><!-- /mainCards -->
 
   <!-- ── Расширенные настройки (отдельная страница ?page=adv) ── -->
@@ -3361,7 +3389,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       </div>
       <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="stats">
-          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик и устройства<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('stats')" aria-label="Что это">?</button></span>
+          <span class="acc-title"><svg class="ic"><use href="#i-gauge"/></svg>Трафик<button class="help-btn" type="button" onclick="event.stopPropagation();helpShow('stats')" aria-label="Что это">?</button></span>
           <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
         </div>
         <div class="acc-body" id="acc-stats" style="display:none">
@@ -3385,16 +3413,6 @@ button.item:active{background:rgba(228,232,237,.05)}
               <div class="info-row" style="border-bottom:0">
                 <span class="ir-label">Активных соединений</span>
                 <span class="ir-value" id="st-conn"><span style="color:var(--dim)">…</span></span>
-              </div>
-            </div>
-            <!-- ── Устройства ── -->
-            <div class="card" id="devCard">
-              <div class="card-title" style="justify-content:space-between">
-                <span><svg class="ic"><use href="#i-device"/></svg>Устройства</span>
-                <span id="dev-count" style="font-size:11px;color:var(--dim);font-weight:500"></span>
-              </div>
-              <div id="devList" style="display:grid;gap:0">
-                <div style="color:var(--dim);font-size:12px;padding:8px 0">Загрузка…</div>
               </div>
             </div>
           </div>
@@ -3829,6 +3847,9 @@ function fetchStats(){
 
 // ── Devices ───────────────────────────────────────────────────
 function fetchDevices(){
+  // Do not redraw the list under an open mode picker.
+  var _ae = document.activeElement;
+  if(_ae && _ae.classList && _ae.classList.contains('dev-mode')) return;
   fetch('/cgi-bin/panel?action=api_devices',{credentials:'include'})
     .then(function(r){return r.json();})
     .then(function(d){
@@ -3843,18 +3864,25 @@ function fetchDevices(){
         return;
       }
       var html='';
+      var MODES=[['normal','Как обычно'],['ytvpn','YouTube и Discord через VPN'],['novpn','Без VPN']];
       for(var i=0;i<devs.length;i++){
         var dv=devs[i];
-        var dot=dv.active
-          ?'<span style="width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0;display:inline-block;box-shadow:0 0 0 2px rgba(39,201,122,.18)"></span>'
-          :'<span style="width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.18);flex-shrink:0;display:inline-block"></span>';
-        html+='<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">'
-          +dot
+        if(!dv.active && (dv.mode||'normal')==='normal') continue;
+        var dot='<span class="st-dot '+(dv.active?'ok':'')+'"></span>';
+        var opts='';
+        for(var j=0;j<MODES.length;j++){
+          opts+='<option value="'+MODES[j][0]+'"'+((dv.mode||'normal')===MODES[j][0]?' selected':'')+'>'+MODES[j][1]+'</option>';
+        }
+        html+='<div class="dev-row">'
+          +'<div style="display:flex;align-items:center;gap:10px">'+dot
           +'<div style="flex:1;min-width:0">'
-          +'<div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml(dv.name)+'</div>'
-          +'<div style="font-size:10px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
-          +'</div></div>';
+          +'<div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml(dv.name==='Unknown'?'Без имени':dv.name)+'</div>'
+          +'<div style="font-size:11px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
+          +'</div></div>'
+          +'<select class="dev-mode" data-mac="'+escHtml(dv.mac)+'" data-name="'+escHtml(dv.name)+'" data-cur="'+escHtml(dv.mode||'normal')+'" onchange="devMode(this)">'+opts+'</select>'
+          +'</div>';
       }
+      if(!html) html='<div style="color:var(--dim);font-size:13px;padding:8px 0">Сейчас никто не подключён</div>';
       list.innerHTML=html;
     }).catch(function(){
       var list=g('devList');
@@ -3863,6 +3891,12 @@ function fetchDevices(){
 }
 
 
+
+function devMode(sel){
+  var m = sel.value, cur = sel.getAttribute('data-cur');
+  if(m === cur) return;
+  pact('device_mode',{mac:sel.getAttribute('data-mac'), mode:m, name:sel.getAttribute('data-name')});
+}
 
 // ── Password toggle ──────────────────────────────────────────
 function toggleSched(){
@@ -4302,7 +4336,8 @@ var HELP = {
   guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней идёт напрямую, без VPN, а к вашим устройствам из неё доступа нет.</p>'],
   access: ['Доступ к панели', '<p>Здесь меняются логин и пароль от этой страницы. Если забудете их, нажмите и удерживайте кнопку <b>Reset</b> на роутере дольше 3 секунд: настройки вернутся к заводским.</p>'],
   update: ['Обновление прошивки', '<p>Отсюда устанавливается новая версия прошивки роутера. Настройки, Wi-Fi и подписка при обновлении сохраняются.</p><p>Обновление занимает несколько минут. В это время не выключайте роутер из розетки.</p>'],
-  stats: ['Трафик и устройства', '<p>Сколько данных прошло через роутер с последнего включения и какие устройства сейчас подключены к сети.</p>']
+  devices: ['Устройства', '<p>Здесь видны устройства, подключённые к роутеру, и для каждого можно выбрать режим.</p><p><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем.</p><p><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает. Чаще всего это телевизоры Samsung (Tizen) и LG (webOS): если YouTube на телевизоре грузится медленно или не грузится, выберите для него этот режим и перезапустите приложение.</p><p><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan. Пригодится для рабочего компьютера, банковских приложений или игровой приставки.</p><p>Если устройства нет в списке, включите его и подключите к Wi-Fi роутера.</p>'],
+  stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения и сколько сейчас открыто соединений. Подключённые устройства показаны на главной странице.</p>']
 };
 function helpShow(k){
   var h = HELP[k]; if(!h) return;
