@@ -913,6 +913,7 @@ FORM_pptp_server="" FORM_pptp_user="" FORM_pptp_pass=""
 FORM_static_ip="" FORM_static_mask="" FORM_static_gw="" FORM_static_dns1="" FORM_static_dns2=""
 FORM_ssid_24="" FORM_key_24="" FORM_ssid_5="" FORM_key_5=""
 FORM_pw_node=""
+FORM_mac="" FORM_mode="" FORM_name="" FORM_label=""
 FORM_ssid_guest="" FORM_key_guest="" FORM_parental_dns="" FORM_parental_domains="" FORM_parental_sched="" FORM_parental_off="" FORM_parental_on=""
 
 if [ "${REQUEST_METHOD:-}" = "POST" ]; then
@@ -953,6 +954,10 @@ if [ "${REQUEST_METHOD:-}" = "POST" ]; then
         ssid_5) FORM_ssid_5="$v_dec" ;;
         key_5) FORM_key_5="$v_dec" ;;
         pw_node) FORM_pw_node="$v_dec" ;;
+        mac) FORM_mac="$v_dec" ;;
+        mode) FORM_mode="$v_dec" ;;
+        name) FORM_name="$v_dec" ;;
+        label) FORM_label="$v_dec" ;;
         ssid_guest) FORM_ssid_guest="$v_dec" ;;
         key_guest) FORM_key_guest="$v_dec" ;;
         parental_dns) FORM_parental_dns="$v_dec" ;;
