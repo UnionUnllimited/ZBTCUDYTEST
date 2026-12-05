@@ -1995,7 +1995,7 @@ if [ "$SUB_UNPAID" = "1" ]; then
     <p style="margin:0 0 14px;color:#ffe2e2;line-height:1.55;font-size:13px">Доступ к VPN приостановлен. Чтобы продолжить пользоваться сервисом, оплатите подписку на сайте или через Telegram-бота.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <span style="flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.55);color:#8a1515;font-weight:800;cursor:not-allowed;opacity:.85">💳 Оплатить на сайте — временно недоступно</span>
-      <a href="https://t.me/TitanVPSHelp_bot" target="_blank" rel="noopener" style="flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.45);color:#fff;font-weight:800;text-decoration:none">🤖 Оплатить в боте</a>
+      <a href="https://t.me/titan_routers_bot" target="_blank" rel="noopener" style="flex:1;min-width:150px;text-align:center;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.45);color:#fff;font-weight:800;text-decoration:none">🤖 Оплатить в боте</a>
     </div>
   </div>'
 fi
