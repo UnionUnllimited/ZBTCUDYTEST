@@ -572,9 +572,11 @@ let dns_servers = [
 	{ address: '127.0.0.1', port: 53, domains: [ 'domain:lan' ], skipFallback: true }
 ];
 if (length(direct_list))
-	// Our own hosts: DoH, which the provider cannot NXDOMAIN; the
-	// plain servers stay behind it as fallback.
-	push(dns_servers, { address: DNS_DOH, domains: direct_list });
+	// Our own hosts: DoH, which the provider cannot NXDOMAIN, with the
+	// plain servers below as fallback. skipFallback keeps this DoH out of
+	// the fallback chain for every other name: there it would come first
+	// and make each new name wait for it wherever DoH is cut off.
+	push(dns_servers, { address: DNS_DOH, domains: direct_list, skipFallback: true });
 push(dns_servers, { address: 'fakedns', domains: sort(keys(fake)), skipFallback: true });
 for (let a in DNS_UP)
 	push(dns_servers, a);
