@@ -2007,7 +2007,7 @@ SYS_DNS="$(router_wan_dns "$WAN_IFACE" | head -c 120 || true)"
 [ -n "${SYS_DNS:-}" ] || SYS_DNS="—"
 # Статус WAN при первой загрузке страницы
 WAN_HAS_IP=0; [ -n "${SYS_WAN_IP:-}" ] && WAN_HAS_IP=1
-WAN_DOT_CLASS="bad"; [ "$WAN_HAS_IP" = "1" ] && WAN_DOT_CLASS="ok"
+WAN_DOT_CLASS="bad"; [ "$WAN_HAS_IP" = "1" ] && [ ! -f /tmp/titan/wan_down ] && WAN_DOT_CLASS="ok"
 SYS_WAN_IP_SHOW="${SYS_WAN_IP:-Нет IP}"
 SYS_WAN_GW_SHOW="${SYS_WAN_GW:-—}"
 
@@ -2222,7 +2222,16 @@ ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
 ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
 WIFI5_SEPARATE="0"
 { [ "$CUR_5_SSID" != "$CUR_24_SSID" ] || [ "$CUR_5_KEY" != "$CUR_24_KEY" ]; } && WIFI5_SEPARATE="1"
-if [ "$WAN_HAS_IP" = "1" ]; then
+# What the watchdog found (/usr/bin/titan watch, every 2 minutes): the
+# cable may be fine while the provider passes nothing, or the VPN nodes
+# may all be silent. The page must not say "all good" then.
+LINE_DOWN=0; [ -f /tmp/titan/wan_down ] && LINE_DOWN=1
+NODES_DOWN=0; [ -f /tmp/titan/all_dead ] && NODES_DOWN=1
+FAIL_OPEN=0; [ -f /tmp/titan/failopen ] && FAIL_OPEN=1
+if [ "$WAN_HAS_IP" = "1" ] && [ "$LINE_DOWN" = "1" ]; then
+  ST_INET="Нет связи"
+  FR_INET_CLASS="bad"; FR_INET_TXT="Кабель подключён, но провайдер сейчас не пускает в интернет. Роутер ждёт и включит всё сам, когда связь вернётся."
+elif [ "$WAN_HAS_IP" = "1" ]; then
   ST_INET="Подключён"
   FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён, здесь ничего настраивать не нужно."
 else
@@ -2253,8 +2262,14 @@ HERO_CLASS="ok"; HERO_TITLE="Всё работает"; HERO_SUB="Заблоки�
 [ -n "$SUB_EXPIRE_TXT" ] && HERO_SUB="Подписка оплачена до ${SUB_EXPIRE_TXT}"
 if [ "$WAN_HAS_IP" != "1" ]; then
   HERO_CLASS="bad"; HERO_TITLE="Нет интернета"; HERO_SUB="Проверьте кабель провайдера в порту WAN"
+elif [ "$LINE_DOWN" = "1" ]; then
+  HERO_CLASS="bad"; HERO_TITLE="Нет интернета"; HERO_SUB="Провайдер сейчас не пускает в интернет. С роутером всё в порядке, он включит всё сам, когда связь вернётся"
 elif [ "$SUB_UNPAID" = "1" ]; then
   HERO_CLASS="bad"; HERO_TITLE="Подписка не оплачена"; HERO_SUB="VPN, YouTube и Discord недоступны"
+elif [ "$FAIL_OPEN" = "1" ]; then
+  HERO_CLASS="warn"; HERO_TITLE="VPN временно не работает"; HERO_SUB="Обычные сайты открываются. Роутер восстанавливает VPN сам"
+elif [ "$NODES_DOWN" = "1" ] && [ "$BYPASS_DOT" = "ok" ]; then
+  HERO_CLASS="warn"; HERO_TITLE="Серверы VPN не отвечают"; HERO_SUB="Обычные сайты и Telegram работают. Роутер переключится на рабочий сервер сам"
 elif [ "$BYPASS_DOT" != "ok" ]; then
   HERO_CLASS="warn"; HERO_TITLE="VPN выключен"; HERO_SUB="Заблокированные сайты не открываются"
 elif [ "$YT_DOT" = "warn" ] || [ "$DC_DOT" = "warn" ]; then

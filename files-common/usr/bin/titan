@@ -104,7 +104,7 @@ curl_get() { # url out headers [extra curl args]
 resolve_public() {
 	local _ip _ns
 	for _ns in 8.8.8.8 1.1.1.1 77.88.8.8; do
-		_ip="$(nslookup "$1" $_ns 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n +2 | head -n 1)"
+		_ip="$(nslookup "$1" $_ns 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF; exit}')"
 		[ -n "$_ip" ] && { echo "$_ip"; return 0; }
 	done
 	_ip="$(curl -s -m 8 "https://8.8.8.8/resolve?name=$1&type=A" 2>/dev/null \
@@ -535,7 +535,7 @@ load_bypass_nodes() {
 	for _h in $(jsonfilter -i "$ACT/nodes.json" -e '@[*].address' 2>/dev/null | sort -u); do
 		case "$_h" in
 		*[!0-9.]*)
-			for _ip in $(nslookup "$_h" 77.88.8.8 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}' | tail -n +2); do
+			for _ip in $(nslookup "$_h" 77.88.8.8 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF}'); do
 				nft add element ip titan bypass4 "{ $_ip }" 2>/dev/null
 			done ;;
 		*)
@@ -602,13 +602,17 @@ expired_by_header() { # info file
 apply_overrides() {
 	local _b _s _srv
 	_srv="$(cfg server)"
-	# The chosen node is dead: ride on auto until it answers again.
+	# The chosen node is dead: ride on auto until it answers again. With
+	# every node dead, auto falls back to direct (see gen.uc): no pinning.
 	[ -f "$RUN/server_fallback" ] && _srv=auto
+	[ -f "$RUN/all_dead" ] && _srv=auto
 	if [ -n "$_srv" ] && [ "$_srv" != auto ] && valid_node "$_srv"; then
 		bo_set auto "$_srv"
+		bo_set vpn "$_srv"
 	else
 		_srv=auto
 		bo_clear auto
+		bo_clear vpn
 	fi
 	for _s in youtube discord; do
 		_b=yt; [ "$_s" = discord ] && _b=dc
@@ -886,6 +890,35 @@ svc_set_state() { # svc state [args]
 	if [ -n "${3:-}" ]; then echo "$3" > "$ETC/zap/$1.args"; fi
 }
 
+# A strategy that has carried a service for 6 hours is proven. It goes
+# first in every later search, so one bad search (a flaky line, a short
+# outage) cannot lose it. Written only when it changes.
+svc_mark_good() { # svc
+	local _a _t
+	[ -s "$ETC/zap/$1.args" ] || return 0
+	_t=$(date -r "$ETC/zap/$1.args" +%s 2>/dev/null || echo 0)
+	[ $(( $(now) - _t )) -ge 21600 ] || return 0
+	cmp -s "$ETC/zap/$1.args" "$ETC/zap/$1.good" 2>/dev/null && return 0
+	cp "$ETC/zap/$1.args" "$ETC/zap/$1.good"
+	_a="$(cat "$ETC/zap/$1.vargs" 2>/dev/null)"
+	if [ -n "$_a" ]; then echo "$_a" > "$ETC/zap/$1.vgood"; else rm -f "$ETC/zap/$1.vgood"; fi
+	log "zapret: $1 strategy proven, kept for later searches"
+}
+svc_good() { cat "$ETC/zap/$1.good" 2>/dev/null; }
+svc_vgood() { cat "$ETC/zap/$1.vgood" 2>/dev/null; }
+
+# The line went away in the middle of a search: put things back as they
+# were and search again once it returns, instead of a verdict on nothing.
+search_abort() { # svc state_before
+	log "zapret: internet lost during the $1 search, postponed"
+	svc_set_state "$1" "$2"
+	rm -f "$ETC/zap/$1.searched"
+	TEST_KIND=all
+	nfqws_start "$(nfqws_cmdline)"
+	apply_overrides
+	lock_free zapret; trap - EXIT
+}
+
 # Second stage for YouTube: the video caches. The page strategy stays
 # on; first see whether it carries video too, then try video strategies
 # on googlevideo alone. Sets VFOUND (empty: no separate one needed).
@@ -901,9 +934,10 @@ search_video() { # svc page_args -> 0 found, 1 nothing works, 2 cannot test
 		log "zapret: $1 video works with the page strategy"
 		return 0
 	fi
+	line_lost && return 3
 	_prev="$(svc_vargs "$1")"
-	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.video_strategies[*]'; pq '@.strategies[*]'; } \
-		| awk '!seen[$0]++' > "$RUN/vstrategies.$1"
+	{ svc_vgood "$1"; [ -n "$_prev" ] && echo "$_prev"; pq '@.video_strategies[*]'; pq '@.strategies[*]'; } \
+		| awk 'NF && !seen[$0]++' > "$RUN/vstrategies.$1"
 	_n=0
 	while IFS= read -r _st; do
 		[ -n "$_st" ] || continue
@@ -917,12 +951,13 @@ search_video() { # svc page_args -> 0 found, 1 nothing works, 2 cannot test
 			log "zapret: $1 video works with #$_n: $_st"
 			return 0
 		fi
+		line_lost && return 3
 	done < "$RUN/vstrategies.$1"
 	return 1
 }
 
 cmd_search() { # svc
-	local _found _n _np _plain _prev _s _st _v
+	local _found _n _np _plain _prev _s _st _v _was
 	_s="$1"
 	if is_unpaid; then
 		log "zapret: $_s search skipped, subscription not paid"
@@ -930,6 +965,14 @@ cmd_search() { # svc
 	fi
 	lock_take zapret 1200 || { echo "busy"; return 1; }
 	trap 'lock_free zapret' EXIT
+	# Every test fails on a dead line: searching then would only throw
+	# the working strategy away.
+	if ! wan_ok; then
+		log "zapret: $_s search postponed, no internet"
+		lock_free zapret; trap - EXIT
+		return 1
+	fi
+	_was="$(svc_state "$_s")"
 	date +%s > "$ETC/zap/$_s.searched"
 	log "zapret: searching a strategy for $_s"
 
@@ -954,10 +997,11 @@ cmd_search() { # svc
 			log "zapret: $_s works direct without any bypass"
 		fi
 	fi
-	# The last working strategy goes first, then the policy list.
-	# A service may bring its own list (tried first), then the common one.
-	{ [ -n "$_prev" ] && echo "$_prev"; pq "@.services.$_s.strategies[*]"; pq '@.strategies[*]'; } \
-		| awk '!seen[$0]++' > "$RUN/strategies.$_s"
+	# The proven strategy goes first, then the last one, then the policy
+	# list. A service may bring its own list (tried first), then the
+	# common one.
+	{ svc_good "$_s"; [ -n "$_prev" ] && echo "$_prev"; pq "@.services.$_s.strategies[*]"; pq '@.strategies[*]'; } \
+		| awk 'NF && !seen[$0]++' > "$RUN/strategies.$_s"
 	_n=0
 	while [ "$_plain" = 0 ] && IFS= read -r _st; do
 		[ -n "$_st" ] || continue
@@ -971,11 +1015,19 @@ cmd_search() { # svc
 			log "zapret: $_s works with #$_n: $_st"
 			break
 		fi
+		if line_lost; then
+			search_abort "$_s" "$_was"
+			return 1
+		fi
 	done < "$RUN/strategies.$_s"
 
 	_v=0
 	if { [ "$_plain" = 1 ] || [ -n "$_found" ]; } && has_video "$_s"; then
 		search_video "$_s" "$_found"; _v=$?
+		if [ $_v = 3 ]; then
+			search_abort "$_s" "$_was"
+			return 1
+		fi
 		case $_v in
 		1) log "zapret: $_s page works direct but video does not, it stays in VPN"
 		   _plain=0; _found="" ;;
@@ -1010,10 +1062,32 @@ dns_ok() { nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; }
 
 # Is there internet at all, past xray? Without it nothing is broken on
 # our side: restarting or failing open would only add noise.
+# DNS and ping alone do not count: a line blocked for non-payment often
+# answers both and passes nothing else, and every test would then blame
+# the bypass. An HTTPS answer from a big Russian site does count; those
+# stay reachable even when the provider lets only Russian sites through.
+# Names are resolved past our own DNS, which may be what is down.
 wan_ok() {
-	nslookup ya.ru 77.88.8.8 >/dev/null 2>&1 && return 0
-	ping -c 1 -W 2 77.88.8.8 >/dev/null 2>&1 && return 0
-	ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1
+	local _h _ip _ns
+	for _h in ya.ru vk.com; do
+		_ip=""
+		for _ns in 77.88.8.8 $(awk '/^nameserver/{print $2}' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null); do
+			_ip="$(nslookup "$_h" "$_ns" 2>/dev/null | awk '/^Address/ && $NF ~ /^[0-9.]+$/ {print $NF; exit}')"
+			[ -n "$_ip" ] && break
+		done
+		[ -n "$_ip" ] || continue
+		curl -sI -o /dev/null -m 6 --connect-timeout 4 --resolve "$_h:443:$_ip" "https://$_h/" && return 0
+	done
+	# No DNS at all, maybe the line still works: Google's DoH by address.
+	curl -s -o /dev/null -m 6 --connect-timeout 4 "https://8.8.8.8/resolve?name=ya.ru&type=A"
+}
+
+# A service test failed: was it the service or the line? Marks the line
+# down when it is, so the next watch run waits instead of judging.
+line_lost() {
+	wan_ok && return 1
+	touch "$RUN/wan_down"
+	return 0
 }
 
 # Observatory verdicts, one "tag true|false" line per probed node.
@@ -1112,7 +1186,7 @@ cmd_watch() {
 		# Every node is down: maybe the hosts moved, ask for the
 		# subscription again; and services waiting in VPN may well
 		# work direct, so look for a bypass now rather than in 6 hours.
-		[ -f "$RUN/all_dead" ] || log "watch: no node answers"
+		[ -f "$RUN/all_dead" ] || log "watch: no node answers, blocked sites go direct meanwhile"
 		touch "$RUN/all_dead"
 		update_every 900
 		# Not for an expired user: his nodes are dead because he has
@@ -1154,7 +1228,16 @@ cmd_watch() {
 		if [ "$(svc_state "$_s")" = direct ]; then
 			[ $((_tick % 2)) = 1 ] && continue
 			settled || continue
-			svc_alive "$_s" && continue
+			if svc_alive "$_s"; then
+				svc_mark_good "$_s"
+				continue
+			fi
+			# The line may have dropped during the test: no verdict then,
+			# or an outage would cost the service its working strategy.
+			if line_lost; then
+				log "watch: $_s test failed, but the internet is down: no change"
+				break
+			fi
 			log "watch: $_s stopped working direct (3 tries), switching to VPN"
 			# A "no bypass needed" verdict that did not last is a fluke
 			# of the DPI: do not trust it again for a day.
@@ -1177,7 +1260,7 @@ cmd_watch() {
 		else
 			# In VPN: look for a strategy again every 6 hours.
 			_at=$(cat "$ETC/zap/$_s.searched" 2>/dev/null || echo 0)
-			[ $(( $(now) - _at )) -gt 21600 ] && spawn_search "$_s"
+			settled && [ $(( $(now) - _at )) -gt 21600 ] && spawn_search "$_s"
 		fi
 	done
 	# nfqws died on its own? Not while a search owns it.

@@ -30,11 +30,15 @@ const DNS_PORT    = 5300;
 const API_ADDR    = '127.0.0.1:10085';
 const METRICS     = '127.0.0.1:10086';
 const FAKE_POOL   = '198.18.0.0/15';
-// Upstreams for everything that is not FakeDNS. DoH by IP first: the
-// provider can neither rewrite nor NXDOMAIN it. Plain Yandex last, as
-// the fallback that works even where DoH is throttled.
-const DNS_UP      = [ 'https://8.8.8.8/dns-query', 'https://1.1.1.1/dns-query', '77.88.8.8' ];
+// Upstreams for everything that is not FakeDNS, in order. Plain Yandex
+// first: these names go direct anyway, and blocked ones are FakeDNS.
+// DoH by IP used to lead, but where the provider passes only Russian
+// addresses (mobile-style white lists, partial outages) every new name
+// then waited seconds for it to time out. The provider's own resolver
+// (through dnsmasq) next, DoH last.
 const DNS_PLAIN   = '77.88.8.8';
+const DNS_DOH     = 'https://8.8.8.8/dns-query';
+const DNS_UP      = [ DNS_PLAIN, { address: '127.0.0.1', port: 53 }, DNS_DOH, 'https://1.1.1.1/dns-query' ];
 
 function fail(msg) {
 	warn('gen: ' + msg + '\n');
@@ -568,7 +572,9 @@ let dns_servers = [
 	{ address: '127.0.0.1', port: 53, domains: [ 'domain:lan' ], skipFallback: true }
 ];
 if (length(direct_list))
-	push(dns_servers, { address: DNS_UP[0], domains: direct_list, skipFallback: true });
+	// Our own hosts: DoH, which the provider cannot NXDOMAIN; the
+	// plain servers stay behind it as fallback.
+	push(dns_servers, { address: DNS_DOH, domains: direct_list });
 push(dns_servers, { address: 'fakedns', domains: sort(keys(fake)), skipFallback: true });
 for (let a in DNS_UP)
 	push(dns_servers, a);
@@ -589,7 +595,7 @@ let svc_all = sort(keys(svc_sets.youtube));
 for (let d in sort(keys(svc_sets.discord)))
 	push(svc_all, d);
 push(rules,
-	{ inboundTag: [ 'tproxy-vpn' ], domain: svc_all, balancerTag: 'auto' },
+	{ inboundTag: [ 'tproxy-vpn' ], domain: svc_all, balancerTag: 'vpn' },
 	{ ruleTag: 'yt', domain: sort(keys(svc_sets.youtube)), balancerTag: 'yt' },
 	{ ruleTag: 'dc', domain: sort(keys(svc_sets.discord)), balancerTag: 'dc' },
 	{ network: 'tcp,udp', balancerTag: 'auto' }
@@ -602,8 +608,13 @@ let tproxy_in = (tag, port) => ({
 	sniffing: { enabled: true, destOverride: [ 'fakedns', 'http', 'tls', 'quic' ], routeOnly: false }
 });
 
-let balancer = (tag) => ({
-	tag, selector: [ 'p-' ], strategy: { type: 'leastPing' }, fallbackTag: 'p-1'
+// With every node down, blocked sites in 'auto' go direct: the client
+// gets what any router would give him, instead of nothing, and Telegram
+// (in the lists) still reaches the payment bot when he has not paid.
+// YouTube and Discord ('yt', 'dc', and 'vpn' for devices kept in VPN)
+// stay on the nodes: without a paid subscription they must not work.
+let balancer = (tag, fallback) => ({
+	tag, selector: [ 'p-' ], strategy: { type: 'leastPing' }, fallbackTag: fallback ?? 'p-1'
 });
 
 let cfg = {
@@ -627,7 +638,7 @@ let cfg = {
 	routing: {
 		domainStrategy: 'AsIs',
 		rules,
-		balancers: [ balancer('auto'), balancer('yt'), balancer('dc') ]
+		balancers: [ balancer('auto', 'direct'), balancer('yt'), balancer('dc'), balancer('vpn') ]
 	},
 	observatory: {
 		subjectSelector: [ 'p-' ],
