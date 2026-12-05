@@ -3235,7 +3235,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 
     <div class="main-actions">
       <button class="btn primary" type="button" onclick="menuBlank('${LINK_SUB}')">Продлить подписку</button>
-      <button class="btn secondary" type="button" onclick="advOpenMenu()">Дополнительные настройки</button>
+      <button class="btn secondary" type="button" onclick="advOpenMenu()">Расширенные настройки</button>
     </div>
   </div><!-- /mainCards -->
 
@@ -3262,10 +3262,6 @@ button.item:active{background:rgba(228,232,237,.05)}
           <div class="acc-inner">
     <!-- VPN server and the on/off switch -->
     <div class="card">
-      <div class="card-head">
-        <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-shield"/></svg></span>Сервер VPN</div>
-        <button class="help-btn" type="button" onclick="helpShow('server')" aria-label="Что это">?</button>
-      </div>
       <label>Сейчас: <b style="color:var(--txt)">${ES_PW_CURRENT_LABEL}</b></label>
       <select id="pw_node">${PW_OPTIONS}</select>
       <div class="row" style="margin-top:8px">
