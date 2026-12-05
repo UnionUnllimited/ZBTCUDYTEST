@@ -611,8 +611,9 @@ let tproxy_in = (tag, port) => ({
 });
 
 // With every node down, blocked sites in 'auto' go direct: the client
-// gets what any router would give him, instead of nothing, and Telegram
-// (in the lists) still reaches the payment bot when he has not paid.
+// gets what any router would give him (what the provider does not block
+// opens, the rest fails fast) instead of a connection hanging on a dead
+// node.
 // YouTube and Discord ('yt', 'dc', and 'vpn' for devices kept in VPN)
 // stay on the nodes: without a paid subscription they must not work.
 let balancer = (tag, fallback) => ({
