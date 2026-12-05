@@ -2662,7 +2662,11 @@ input::placeholder{color:var(--dim)}
 .st-val small{display:block;font-weight:400;color:var(--dim);font-size:12px;margin-top:2px}
 .st-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--dim)}
 .st-dot.ok{background:var(--ok)}.st-dot.bad{background:var(--bad)}.st-dot.warn{background:var(--warn)}
-.ssid-pfx{background:var(--s3);border-radius:var(--rs) 0 0 var(--rs);padding:9px 12px;font-size:13px;font-weight:600;color:var(--acc-on);white-space:nowrap;min-height:40px;display:flex;align-items:center}
+.ssid-pfx{background:var(--s3);border-radius:var(--rs) 0 0 var(--rs);padding:0 12px;font-size:15px;font-weight:600;color:var(--acc-on);white-space:nowrap;display:flex;align-items:center}
+/* Prefix and field as one control: same height, no gap, no offset. */
+.ssid-row{display:flex;align-items:stretch}
+.ssid-row .ssid-pfx{min-height:46px;border:1px solid transparent;box-sizing:border-box}
+.ssid-row input{flex:1;min-width:0;margin:0 !important;border-radius:0 var(--rs) var(--rs) 0 !important}
 .link-btn{background:none;border:0;padding:0;margin:10px 0 0;font:inherit;font-size:13px;font-weight:600;color:var(--acc-on);cursor:pointer;text-align:left}
 /* First-run screen */
 .fr-how{display:flex;flex-direction:column;gap:10px;background:var(--s2);border-radius:var(--rs);padding:14px}
@@ -2840,7 +2844,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="fr-sec">Ваша сеть Wi-Fi<button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button></div>
       <div class="wiz-field">
         <label>Название сети (латиницей)</label>
-        <div style="display:flex">
+        <div class="ssid-row">
           <span class="ssid-pfx">Titan-</span>
           <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" style="border-radius:0 8px 8px 0;flex:1;margin:0">
         </div>
@@ -3010,7 +3014,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         <button class="help-btn" type="button" onclick="helpShow('wifi')" aria-label="Что это">?</button>
       </div>
       <label>Название сети</label>
-      <div style="display:flex;align-items:center;gap:0">
+      <div class="ssid-row">
         <span class="ssid-pfx">Titan-</span>
         <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
         <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
@@ -3023,7 +3027,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Отдельная сеть для 5 ГГц</button>
       <div id="wifi5Box" style="display:none">
         <label>Название сети 5 ГГц</label>
-        <div style="display:flex;align-items:center;gap:0">
+        <div class="ssid-row">
           <span class="ssid-pfx">Titan-</span>
           <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" oninput="updateSsid5()">
           <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
