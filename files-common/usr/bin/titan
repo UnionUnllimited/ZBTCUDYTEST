@@ -534,17 +534,26 @@ FAKE_DIR=$SHARE/fake
 expand_args() { echo "$1" | sed "s#@FAKE/#@$FAKE_DIR/#g"; }
 
 svc_args() { cat "$ETC/zap/$1.args" 2>/dev/null; }
+# YouTube video (googlevideo) has a strategy of its own: its caches are
+# other hosts, often inside the provider, and DPI treats them apart.
+svc_vargs() { cat "$ETC/zap/$1.vargs" 2>/dev/null; }
+VIDEO_HOSTS=googlevideo.com
 
 # Assemble nfqws profiles: a service gets one only when it goes direct.
-nfqws_cmdline() { # [svc candidate_args]
-	local _a _line _s
+nfqws_cmdline() { # [svc candidate_args [candidate_video_args]]
+	local _a _v _line _s
 	_line=""
 	for _s in youtube discord; do
-		_a=""
+		_a=""; _v=""
 		if [ -n "${1:-}" ] && [ "$1" = "$_s" ]; then
-			_a="$2"
+			_a="$2"; _v="${3:-}"
 		elif [ "$(svc_mode "$_s")" != vpn ] && [ "$(svc_eff_state "$_s")" = direct ]; then
-			_a="$(svc_args "$_s")"
+			_a="$(svc_args "$_s")"; _v="$(svc_vargs "$_s")"
+		fi
+		# Video first: googlevideo.com is in the service hostlist too.
+		if [ -n "$_v" ]; then
+			[ -n "$_line" ] && _line="$_line --new"
+			_line="$_line --filter-tcp=443 --filter-l7=tls --hostlist-domains=$VIDEO_HOSTS $(expand_args "$_v")"
 		fi
 		[ -n "$_a" ] || continue
 		[ -n "$_line" ] && _line="$_line --new"
@@ -654,37 +663,51 @@ yt_video_url() { # n -> URL; 0 ok, 1 YouTube unreachable, 2 no URL in its answer
 	return 2
 }
 
+# Video test. A stream URL names its cache and, in "mn", the caches the
+# player falls back to; one of them often sits in the provider and may
+# be dead for good. The player goes on to the next, so the test passes
+# when any of them delivers. All are tried at once to keep it short.
 svc_test_video() { # svc n -> 0 ok, 1 failed, 2 cannot test video here
-	local _url _r _host _ip _cnt _k _need _tmax _res
+	local _url _r _rr _sn _list _host _ip _cnt _k _need _tmax _i _res _ok
 	_url="$(yt_video_url "$2")"; _r=$?
 	[ $_r -eq 0 ] || return $_r
-	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
+	_need="$(pq "@.services.$1.video.bytes")"; [ -n "$_need" ] || _need=65536
 	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
 	_host="$(echo "$_url" | sed -n 's#^https://\([^/]*\)/.*#\1#p')"
 	[ -n "$_host" ] || return 2
-	_cnt=$(svc_ips "$_host" | wc -l)
-	[ "$_cnt" -gt 0 ] || return 1
-	_k=$(( ( $2 % _cnt ) + 1 ))
-	_ip="$(svc_ips "$_host" | sed -n "${_k}p")"
-	_res=$(curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
-		--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' -o /dev/null \
-		-w '%{http_code} %{size_download}' "$_url&range=0-$((_need - 1))" 2>/dev/null)
-	case "${_res%% *}" in
-	200|206) [ "${_res##* }" -ge "$_need" ] ;;
-	403|404|410) rm -f "$RUN/ytv.url"; return 1 ;;	# expired or our address changed
-	*) return 1 ;;
-	esac
+	_rr="${_host%%---*}"
+	_list="$(echo "$_url" | sed -n 's/.*[?&]mn=\([^&]*\).*/\1/p' | sed 's/%2C/ /g; s/,/ /g')"
+	case "$_host" in *---*.googlevideo.com) ;; *) _list="" ;; esac
+	[ -n "$_list" ] || _list="-"
+	_i=0
+	for _sn in $_list; do
+		[ "$_sn" = "-" ] || _host="$_rr---$_sn.googlevideo.com"
+		_cnt=$(svc_ips "$_host" | wc -l)
+		[ "$_cnt" -gt 0 ] || continue
+		_k=$(( ( $2 % _cnt ) + 1 ))
+		_ip="$(svc_ips "$_host" | sed -n "${_k}p")"
+		_i=$((_i + 1))
+		curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
+			--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' -o /dev/null \
+			-w '%{http_code} %{size_download}\n' \
+			"$(echo "$_url" | sed "s#^https://[^/]*/#https://$_host/#")&range=0-$((_need - 1))" \
+			> "$RUN/ytv.res.$_i" 2>/dev/null &
+	done
+	wait
+	_ok=1
+	while [ $_i -gt 0 ]; do
+		_res="$(cat "$RUN/ytv.res.$_i" 2>/dev/null)"; rm -f "$RUN/ytv.res.$_i"
+		case "${_res%% *}" in
+		200|206) [ "${_res##* }" -ge "$_need" ] && _ok=0 ;;
+		403|410) rm -f "$RUN/ytv.url" ;;	# expired, or our address changed
+		esac
+		_i=$((_i - 1))
+	done
+	return $_ok
 }
 
-svc_test() { # svc [n]
-	local _url _need _tmax _host _ip _got _cnt _k _r
-	if [ -n "$(pq "@.services.$1.video.id")" ]; then
-		svc_test_video "$1" "${2:-0}"; _r=$?
-		[ $_r -eq 2 ] || return $_r
-		# A good answer without a stream URL: the player API changed.
-		# Test the page as before rather than fail the service.
-		[ -f "$RUN/ytv.warned" ] || { touch "$RUN/ytv.warned"; log "zapret: no video URL from YouTube, testing the page only"; }
-	fi
+svc_test_page() { # svc n
+	local _url _need _tmax _host _ip _got _cnt _k
 	_url="$(pq "@.services.$1.test_url")"
 	_need="$(pq "@.services.$1.test_bytes")"; [ -n "$_need" ] || _need=131072
 	_tmax="$(pq "@.services.$1.test_time")"; [ -n "$_tmax" ] || _tmax=5
@@ -692,12 +715,31 @@ svc_test() { # svc [n]
 	[ -n "$_host" ] || return 1
 	_cnt=$(svc_ips "$_host" | wc -l)
 	[ "$_cnt" -gt 0 ] || return 1
-	_k=$(( ( ${2:-0} % _cnt ) + 1 ))
+	_k=$(( ( $2 % _cnt ) + 1 ))
 	_ip="$(svc_ips "$_host" | sed -n "${_k}p")"
 	_got=$(curl -s -m "$_tmax" --connect-timeout 4 --local-port $TEST_PORTS \
 		--resolve "$_host:443:$_ip" -A 'Mozilla/5.0' "$_url" 2>/dev/null \
 		| head -c "$_need" | wc -c)
 	[ "$_got" -ge "$_need" ]
+}
+
+has_video() { [ -n "$(pq "@.services.$1.video.id")" ]; }
+
+# What a try checks: TEST_KIND=page or video during a search, both for
+# the health check. Video that cannot be tested (the player API stopped
+# giving URLs) does not fail the service: the page decides as before.
+svc_test() { # svc [n]
+	local _r
+	case "${TEST_KIND:-all}" in
+	page) svc_test_page "$1" "${2:-0}" ;;
+	video) svc_test_video "$1" "${2:-0}" ;;
+	*)
+		svc_test_page "$1" "${2:-0}" || return 1
+		has_video "$1" || return 0
+		svc_test_video "$1" "${2:-0}"; _r=$?
+		[ $_r -eq 2 ] && return 0
+		return $_r ;;
+	esac
 }
 
 # DPI is not deterministic: a blocked service sometimes slips through
@@ -732,8 +774,43 @@ svc_set_state() { # svc state [args]
 	if [ -n "${3:-}" ]; then echo "$3" > "$ETC/zap/$1.args"; fi
 }
 
+# Second stage for YouTube: the video caches. The page strategy stays
+# on; first see whether it carries video too, then try video strategies
+# on googlevideo alone. Sets VFOUND (empty: no separate one needed).
+search_video() { # svc page_args -> 0 found, 1 nothing works, 2 cannot test
+	local _n _prev _r _st
+	VFOUND=""
+	TEST_KIND=video
+	nfqws_start "$(nfqws_cmdline "$1" "$2" "")" || return 1
+	sleep 1
+	yt_video_url 0 >/dev/null; _r=$?
+	[ $_r -eq 2 ] && return 2
+	if svc_check "$1" 3 3; then
+		log "zapret: $1 video works with the page strategy"
+		return 0
+	fi
+	_prev="$(svc_vargs "$1")"
+	{ [ -n "$_prev" ] && echo "$_prev"; pq '@.video_strategies[*]'; pq '@.strategies[*]'; } \
+		| awk '!seen[$0]++' > "$RUN/vstrategies.$1"
+	_n=0
+	while IFS= read -r _st; do
+		[ -n "$_st" ] || continue
+		_n=$((_n + 1))
+		# shellcheck disable=SC2086
+		$NFQWS --dry-run --qnum=$QNUM $(expand_args "$_st") >/dev/null 2>&1 || continue
+		nfqws_start "$(nfqws_cmdline "$1" "$2" "$_st")" || continue
+		sleep 1
+		if svc_check "$1" 4 3; then
+			VFOUND="$_st"
+			log "zapret: $1 video works with #$_n: $_st"
+			return 0
+		fi
+	done < "$RUN/vstrategies.$1"
+	return 1
+}
+
 cmd_search() { # svc
-	local _found _n _np _plain _prev _s _st
+	local _found _n _np _plain _prev _s _st _v
 	_s="$1"
 	if is_unpaid; then
 		log "zapret: $_s search skipped, subscription not paid"
@@ -751,6 +828,8 @@ cmd_search() { # svc
 	_found=""
 	_plain=0
 	_prev="$(svc_args "$_s")"
+	# With video in the policy the page is searched first, video after.
+	if has_video "$_s"; then TEST_KIND=page; else TEST_KIND=all; fi
 
 	# Some lines do not block the service at all: then no strategy is
 	# the best strategy — nothing to break, nothing to burn CPU on.
@@ -780,6 +859,17 @@ cmd_search() { # svc
 		fi
 	done < "$RUN/strategies.$_s"
 
+	_v=0
+	if { [ "$_plain" = 1 ] || [ -n "$_found" ]; } && has_video "$_s"; then
+		search_video "$_s" "$_found"; _v=$?
+		case $_v in
+		1) log "zapret: $_s page works direct but video does not, it stays in VPN"
+		   _plain=0; _found="" ;;
+		2) log "zapret: no video URL from YouTube, video not tested" ;;
+		esac
+	fi
+	TEST_KIND=all
+
 	date +%s > "$RUN/decided.$_s"
 	if [ "$_plain" = 1 ]; then
 		svc_set_state "$_s" direct
@@ -788,7 +878,12 @@ cmd_search() { # svc
 		svc_set_state "$_s" direct "$_found"
 	else
 		svc_set_state "$_s" vpn
-		log "zapret: nothing works for $_s, it stays in VPN"
+		[ $_v = 1 ] || log "zapret: nothing works for $_s, it stays in VPN"
+	fi
+	if [ $_v = 0 ] && [ -n "${VFOUND:-}" ]; then
+		echo "$VFOUND" > "$ETC/zap/$_s.vargs"
+	else
+		: > "$ETC/zap/$_s.vargs"
 	fi
 	nfqws_start "$(nfqws_cmdline)"
 	apply_overrides

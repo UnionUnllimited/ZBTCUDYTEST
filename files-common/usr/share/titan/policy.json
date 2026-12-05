@@ -74,6 +74,7 @@
 			"test_time": 5,
 			"video": {
 				"id": "jNQXAC9IVRw",
+				"bytes": 65536,
 				"ua": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
 				"client": {"clientName": "IOS", "clientVersion": "20.10.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82", "hl": "en", "gl": "US"}
 			}
@@ -94,6 +95,13 @@
 		}
 	},
 
+	"video_strategies": [
+		"--dpi-desync=fake,multidisorder --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin --dpi-desync-fake-tls-mod=rnd --dpi-desync-fooling=badseq,badsum --dpi-desync-badseq-increment=0 --dpi-desync-badack-increment=-66000 --dpi-desync-split-pos=1,sniext+2,host-1,midsld,endsld",
+		"--dpi-desync=fake,multidisorder --dpi-desync-fake-tls=@FAKE/tls_clienthello_www_google_com.bin --dpi-desync-fooling=badseq --dpi-desync-badseq-increment=0 --dpi-desync-split-pos=1,sniext+2,host-1,midsld,endsld",
+		"--dpi-desync=fakeddisorder --dpi-desync-split-pos=midsld --dpi-desync-fooling=md5sig",
+		"--dpi-desync=multidisorder --dpi-desync-split-pos=1,midsld",
+		"--dpi-desync=fake,multisplit --dpi-desync-split-seqovl=654 --dpi-desync-split-pos=1 --dpi-desync-fooling=badseq,badsum --dpi-desync-repeats=8 --dpi-desync-split-seqovl-pattern=@FAKE/stun.bin --dpi-desync-fake-tls=@FAKE/stun.bin --dpi-desync-badseq-increment=0"
+	],
 	"strategies": [
 		"--dpi-desync=fake,multidisorder --dpi-desync-split-pos=1,midsld --dpi-desync-repeats=11 --dpi-desync-fooling=md5sig --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com",
 		"--dpi-desync=fake,multisplit --dpi-desync-split-pos=1,midsld --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.google.com",
