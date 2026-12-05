@@ -1326,7 +1326,7 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
   fi
   # Добавляем из ARP то, чего нет в leases
   if [ -f /proc/net/arp ]; then
-    awk 'NR>1 && $4!="00:00:00:00:00:00" && $3=="0x2" {print $1,$4}' /proc/net/arp |     while IFS=' ' read -r ip mac; do
+    awk 'NR>1 && $4!="00:00:00:00:00:00" && $3=="0x2" && $6 ~ /^br-/ {print $1,$4}' /proc/net/arp |     while IFS=' ' read -r ip mac; do
       grep -q "$mac" /tmp/dhcp.leases 2>/dev/null && continue
       [ "$FIRST" = "1" ] && FIRST=0 || printf ',' >> "$TMP_DEV"
       MODE="$(uci -q get "titan.dev_$(printf '%s' "$mac" | tr 'A-F' 'a-f' | tr -d ':').mode" || true)"
@@ -3876,7 +3876,7 @@ function fetchDevices(){
         html+='<div class="dev-row">'
           +'<div style="display:flex;align-items:center;gap:10px">'+dot
           +'<div style="flex:1;min-width:0">'
-          +'<div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml(dv.name==='Unknown'?'Без имени':dv.name)+'</div>'
+          +'<div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escHtml((dv.name==='Unknown'||dv.name==='*'||!dv.name)?'Без имени':dv.name)+'</div>'
           +'<div style="font-size:11px;color:var(--dim);font-family:monospace">'+escHtml(dv.ip)+'  '+escHtml(dv.mac)+'</div>'
           +'</div></div>'
           +'<select class="dev-mode" data-mac="'+escHtml(dv.mac)+'" data-name="'+escHtml(dv.name)+'" data-cur="'+escHtml(dv.mode||'normal')+'" onchange="devMode(this)">'+opts+'</select>'
