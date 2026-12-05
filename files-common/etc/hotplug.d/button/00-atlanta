@@ -38,6 +38,10 @@ uci -q set titan.main.enabled='1'
 uci -q set titan.main.server='auto'
 uci -q set titan.main.youtube='auto'
 uci -q set titan.main.discord='auto'
+# Per-device modes are settings too: back to "as usual" for all.
+for _dev in $(uci -q show titan | sed -n 's/^titan\.\([^.=]*\)=device$/\1/p'); do
+  uci -q delete "titan.$_dev"
+done
 uci -q commit titan
 
 # ── Гостевая сеть и родительский контроль ────────────────────────
