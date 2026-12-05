@@ -1,0 +1,15 @@
+#!/bin/sh
+# Remember what each device says about itself over DHCP: vendor class
+# and the list of requested options. Phones with private addresses send
+# no host name; the panel guesses the kind of device from these instead.
+case "${ACTION:-}" in add|update|old) ;; *) exit 0 ;; esac
+[ -n "${MACADDR:-}" ] || exit 0
+vc="$(printf '%s' "${DNSMASQ_VENDOR_CLASS:-}" | tr -d '|\n' | head -c 80)"
+ro="$(printf '%s' "${DNSMASQ_REQUESTED_OPTIONS:-}" | tr -d '|\n' | head -c 120)"
+[ -n "$vc$ro" ] || exit 0
+F=/etc/titan/dhcpinfo
+mac="$(printf '%s' "$MACADDR" | tr 'A-F' 'a-f')"
+line="$mac|$vc|$ro"
+grep -qxF "$line" "$F" 2>/dev/null && exit 0
+mkdir -p /etc/titan
+{ grep -v "^$mac|" "$F" 2>/dev/null | tail -n 200; echo "$line"; } > "$F.tmp" && mv "$F.tmp" "$F"

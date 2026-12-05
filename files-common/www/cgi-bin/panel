@@ -1251,8 +1251,17 @@ body::before,body::after{display:none !important}
 input{background:var(--s2) !important;border:1px solid transparent !important;color:var(--txt) !important;border-radius:12px !important}
 .btn-login{background:var(--btn) !important;color:var(--on-btn) !important;border-radius:999px !important;box-shadow:none !important;background-image:none !important}
 .btn-s{background:var(--btn2) !important;color:var(--txt) !important;border:0 !important;border-radius:999px !important}
-.theme-toggle,.cb,.pw-btn{background:var(--s1) !important;color:var(--mut) !important;border:0 !important}
+.theme-toggle{background:none !important;color:var(--dim) !important;border:0 !important;box-shadow:none !important}
 .msg,.err{border:0 !important}
+.logo{text-align:center;font-size:22px !important;font-weight:700 !important;text-transform:none !important;letter-spacing:-.3px !important}
+.logo-model{background:none !important;padding:0 !important;margin-top:2px !important;font-size:13px !important}
+.logo-model-dot{display:none !important}
+.mac-row{display:flex !important;justify-content:space-between !important;align-items:center !important;gap:10px !important;padding:12px 14px !important;border-radius:12px !important;box-sizing:border-box !important;width:100% !important}
+.mac-l{font-size:13px !important;letter-spacing:0 !important;text-transform:none !important;font-weight:500 !important;flex:0 0 auto}
+.mac-v{flex:1 !important;font-size:15px !important;text-align:left}
+.cb{background:none !important;border:0 !important;padding:0 !important;color:#007AFF !important;font-size:14px !important;font-weight:500 !important;flex:0 0 auto}
+.pw-btn{background:none !important;border:0 !important;color:#007AFF !important;font-weight:500 !important;padding:0 14px !important}
+.hint{background:none !important;border:0 !important;padding:4px 0 0 !important;color:var(--dim) !important}
 </style>
 </head>
 <body>
@@ -1323,6 +1332,21 @@ if [ "${GET_ACT:-}" = "api_status" ]; then
 fi
 
 # ─── API: список устройств ─────────────────────────────────────
+# The kind of a device from what it said over DHCP (see hotplug.d/dhcp).
+dev_kind(){
+  _l="$(grep "^$1|" /etc/titan/dhcpinfo 2>/dev/null | tail -n 1 || true)"
+  [ -n "$_l" ] || return 0
+  _vc="$(printf '%s' "$_l" | cut -d'|' -f2)"; _ro="$(printf '%s' "$_l" | cut -d'|' -f3)"
+  case "$_vc" in
+    android-dhcp*|*[Aa]ndroid*) printf '%s' "Телефон Android" ;;
+    MSFT*) printf '%s' "Компьютер Windows" ;;
+    *[Ss]amsung*|*[Tt]izen*) printf '%s' "Samsung" ;;
+    *webOS*|*[Ww]eb[Oo][Ss]*) printf '%s' "Телевизор LG" ;;
+    dhcpcd*) printf '%s' "Устройство Linux" ;;
+    *) case ",$_ro," in *,108,*|*,114,*) printf '%s' "iPhone, iPad или Mac" ;; esac ;;
+  esac
+}
+
 if [ "${GET_ACT:-}" = "api_devices" ]; then
   echo "Content-type: application/json; charset=utf-8"
   echo "Cache-Control: no-store, no-cache"
@@ -1344,7 +1368,8 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
       MODE="$(uci -q get "$DSEC.mode" || true)"
       LABEL="$(uci -q get "$DSEC.label" | tr -d '"\\' || true)"
       ME="false"; [ "$ip" = "${REMOTE_ADDR:-}" ] && ME="true"
-      printf '{"ip":"%s","mac":"%s","name":"%s","label":"%s","active":%s,"mode":"%s","me":%s}'         "$ip" "$mac" "$name" "$LABEL" "$ACTIVE" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
+      KIND="$(dev_kind "$(printf '%s' "$mac" | tr 'A-F' 'a-f')")"
+      printf '{"ip":"%s","mac":"%s","name":"%s","label":"%s","kind":"%s","active":%s,"mode":"%s","me":%s}'         "$ip" "$mac" "$name" "$LABEL" "$KIND" "$ACTIVE" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
     done < /tmp/dhcp.leases
   fi
   # Добавляем из ARP то, чего нет в leases
@@ -1356,7 +1381,8 @@ if [ "${GET_ACT:-}" = "api_devices" ]; then
       MODE="$(uci -q get "$DSEC.mode" || true)"
       LABEL="$(uci -q get "$DSEC.label" | tr -d '"\\' || true)"
       ME="false"; [ "$ip" = "${REMOTE_ADDR:-}" ] && ME="true"
-      printf '{"ip":"%s","mac":"%s","name":"Unknown","label":"%s","active":true,"mode":"%s","me":%s}' "$ip" "$mac" "$LABEL" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
+      KIND="$(dev_kind "$(printf '%s' "$mac" | tr 'A-F' 'a-f')")"
+      printf '{"ip":"%s","mac":"%s","name":"Unknown","label":"%s","kind":"%s","active":true,"mode":"%s","me":%s}' "$ip" "$mac" "$LABEL" "$KIND" "${MODE:-normal}" "$ME" >> "$TMP_DEV"
     done
   fi
   printf ']}' >> "$TMP_DEV"
@@ -3247,6 +3273,36 @@ button.item:active{background:rgba(228,232,237,.05)}
   .dev-edit{width:auto;height:auto;background:none;color:var(--acc-on);font-size:13px;border-radius:0;padding:0 0 0 4px}
   .card-head .card-title .ic-box{display:none}
   .card-head .card-title{font-size:19px;font-weight:700}
+
+  /* Side menu: a plain list */
+  .nav{width:300px !important;box-shadow:-1px 0 0 var(--line) !important}
+  #navOverlay{background:rgba(0,0,0,.3) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+  .nav-header{border-bottom:0 !important;padding:18px 18px 8px !important}
+  .nav-header-title{font-size:17px !important}
+  .nav .nav-close{width:32px !important;min-height:32px !important;height:32px !important;padding:0 !important;border-radius:50% !important;background:var(--s2) !important;color:var(--mut) !important;justify-content:center !important;flex:0 0 32px !important}
+  .nav-items{padding:4px 10px 14px !important;gap:0 !important}
+  .nav a,.nav button{font-size:16px !important;font-weight:400 !important;min-height:48px !important;border-radius:12px !important;padding:12px 10px !important;gap:14px !important;color:var(--txt) !important}
+  .nav a .ic,.nav button .ic{color:var(--mut) !important;width:20px;height:20px}
+  .nav a.primary,.nav button.primary,.nav a.accent,.nav button.accent,.nav .nav-home-btn{background:none !important;box-shadow:none !important;color:var(--txt) !important;font-weight:400 !important}
+  .nav a:hover,.nav button:hover{background:var(--s2) !important}
+  .nav-section-label{text-transform:none !important;letter-spacing:0 !important;font-size:13px !important;font-weight:400 !important;color:var(--dim) !important;padding:14px 10px 4px !important}
+  .nav-sep{background:var(--line) !important;margin:6px 10px !important}
+  .nav-theme-btn{color:var(--mut) !important}
+
+  /* Loading overlay */
+  #loadingOverlay{background:rgba(242,242,247,.92) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+  [data-theme="dark"] #loadingOverlay{background:rgba(0,0,0,.88) !important}
+  .ld-ring{border-color:var(--s3) !important;border-top-color:var(--txt) !important;width:40px !important;height:40px !important;border-width:3px !important}
+  .ld-text{color:var(--txt) !important;font-weight:600 !important}
+  .ld-sub{color:var(--mut) !important}
+
+  /* Inside advanced sections: plain forms */
+  .info-hint{background:none !important;color:var(--mut) !important;padding:0 !important;font-size:14px}
+  .info-hint.warn{color:var(--warn) !important}
+  .status-bar{gap:6px !important}
+  .si{background:var(--s2) !important;border:0 !important;border-radius:10px !important;box-shadow:none !important}
+  .debug-section{background:var(--s2) !important;border:0 !important}
+  .warn-box{background:var(--warn-dim) !important;border:0 !important;color:var(--txt) !important}
   </style>
 
   <!-- ── Верх: WAN + WiFi (главная страница) ── -->
@@ -3768,27 +3824,27 @@ function pollStatusManual(){
 }
 
 var LOADING_MSGS = {
-  passwall_update:  ['🔄 Обновление подписки…',    'Загружаем серверы, это может занять 10–30 сек'],
-  restart_inet:     ['🔁 Перезапуск интернета…',   'Займёт несколько секунд'],
-  bypass_enable:    ['🛡 Включение VPN…',       ''],
-  bypass_disable:   ['🛡 Отключение VPN…',      ''],
-  pw_change_node:   ['🛰 Смена сервера…',           'Переключаем сервер'],
-  zapret_search:    ['🔎 Поиск обхода…',            'Проверяем стратегии, до 5 минут'],
-  my_wifi:          ['🏠 Сохранение Wi-Fi…',        'Роутер перезапустит Wi-Fi'],
-  update_wan:       ['🌐 Сохранение интернета…',    'Применяем настройки подключения'],
-  change_auth:      ['🔐 Сохранение доступа…',      'После сохранения войдите заново'],
-  reboot:           ['↺ Перезагрузка роутера…',     'Страница обновится автоматически'],
-  logout:           ['🚪 Выход…',                   ''],
-  guest_enable:     ['🏠 Включение гостевой сети…',    'Настраиваем Wi-Fi и firewall'],
-  guest_disable:    ['🏠 Отключение гостевой сети…',   ''],
-  parental_save:    ['🔒 Сохранение контроля…',         'Применяем DNS и расписание'],
-  parental_off:     ['🔒 Отключение контроля…',         ''],
-  ota_check:        ['🔍 Проверяем обновление…',        'Спрашиваем сервер о новой версии'],
-  ota_update_now:   ['🧩 Обновление прошивки…',         'Не выключайте питание роутера'],
+  passwall_update:  ['Обновление подписки…',    'Загружаем серверы, это может занять 10–30 сек'],
+  restart_inet:     ['Перезапуск интернета…',   'Займёт несколько секунд'],
+  bypass_enable:    ['Включение VPN…',       ''],
+  bypass_disable:   ['Отключение VPN…',      ''],
+  pw_change_node:   ['Смена сервера…',           'Переключаем сервер'],
+  zapret_search:    ['Поиск обхода…',            'Проверяем стратегии, до 5 минут'],
+  my_wifi:          ['Сохранение Wi-Fi…',        'Роутер перезапустит Wi-Fi'],
+  update_wan:       ['Сохранение интернета…',    'Применяем настройки подключения'],
+  change_auth:      ['Сохранение доступа…',      'После сохранения войдите заново'],
+  reboot:           ['Перезагрузка роутера…',     'Страница обновится автоматически'],
+  logout:           ['Выход…',                   ''],
+  guest_enable:     ['Включение гостевой сети…',    'Настраиваем Wi-Fi и firewall'],
+  guest_disable:    ['Отключение гостевой сети…',   ''],
+  parental_save:    ['Сохранение контроля…',         'Применяем DNS и расписание'],
+  parental_off:     ['Отключение контроля…',         ''],
+  ota_check:        ['Проверяем обновление…',        'Спрашиваем сервер о новой версии'],
+  ota_update_now:   ['Обновление прошивки…',         'Не выключайте питание роутера'],
 };
 function showLoading(action){
   var ov=g('loadingOverlay'),tx=g('ld-text'),sb=g('ld-sub');
-  var msg=LOADING_MSGS[action]||['⏳ Выполняется…',''];
+  var msg=LOADING_MSGS[action]||['Выполняется…',''];
   if(tx)tx.textContent=msg[0];
   if(sb)sb.textContent=msg[1]||'';
   if(ov)ov.classList.add('on');
@@ -3949,7 +4005,7 @@ function setSval(id, txt){
 }
 function setDbgRow(id, ok){
   var el = g(id); if(!el) return;
-  el.textContent = ok ? '✅ Доступен' : '❌ Недоступен';
+  el.textContent = ok ? 'Доступен' : '❌ Недоступен';
   el.style.color = ok ? 'var(--ok)' : 'var(--bad)';
 }
 
@@ -4027,7 +4083,7 @@ function applyStatus(d){
       warn.innerHTML = 'Нет адреса от провайдера. Проверьте кабель или тип подключения. Для PPPoE IP может быть на интерфейсе <b>ppp0</b>.';
       warn.style.display = 'block';
     } else if(!d.inet){
-      warn.innerHTML = '⚠️ IP получен (<b>' + wip + '</b>), но интернет недоступен. Проверьте шлюз, DNS или данные PPPoE/L2TP.';
+      warn.innerHTML = 'IP получен (<b>' + wip + '</b>), но интернет недоступен. Проверьте шлюз, DNS или данные PPPoE/L2TP.';
       warn.style.display = 'block';
     } else {
       warn.style.display = 'none';
@@ -4144,7 +4200,8 @@ function devWord(n){
 function devTitle(dv){
   if(dv.label) return dv.label;
   if(dv.name && dv.name !== 'Unknown' && dv.name !== '*') return dv.name;
-  return 'Без имени';
+  if(dv.kind) return dv.kind;
+  return dv.me ? 'Ваше устройство' : 'Неизвестное устройство';
 }
 function devRename(i){
   var dv = _devs[i], box = g('dn-'+i); if(!dv || !box) return;
@@ -4375,7 +4432,7 @@ function pingNodes(){
         nodeSetPing(opts[i], data[opts[i].value]);
       }
       if(btn){ btn.disabled = false; btn.textContent = '🏓 URL Test'; }
-      if(status) status.textContent = '✅ Выберите сервер с наименьшей задержкой';
+      if(status) status.textContent = 'Выберите сервер с наименьшей задержкой';
       setTimeout(function(){ if(status) status.textContent = ''; }, 4000);
     })
     .catch(function(e){
@@ -4602,7 +4659,7 @@ var HELP = {
   access: ['Доступ к панели', '<p>Логин и пароль от этой страницы. Если забудете их, держите кнопку Reset на роутере дольше 3 секунд.</p>'],
   update: ['Обновление прошивки', '<p>Настройки, Wi-Fi и подписка при обновлении сохраняются. Обновление идёт несколько минут, роутер в это время не выключайте.</p>'],
   stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения.</p>'],
-  devices: ['Устройства', '<p>«Как обычно» подходит почти всем. «YouTube и Discord через VPN» нужен там, где обход не помогает: чаще всего это телевизоры Samsung и LG. «Без VPN»: рабочий компьютер, банк, приставка.</p><p>Телефоны часто не сообщают имя. Нажмите «Переименовать» и подпишите устройство сами.</p>']
+  devices: ['Устройства', '<p>«Как обычно» подходит почти всем. «YouTube и Discord через VPN» нужен там, где обход не помогает: чаще всего это телевизоры Samsung и LG. «Без VPN»: рабочий компьютер, банк, приставка.</p><p>Телефоны часто не сообщают имя, тогда роутер пишет тип устройства, если сумел его узнать. Нажмите «Переименовать», чтобы подписать устройство сами.</p>']
 };
 function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); }
 function sheetClose(id){ var e = g(id); if(e) e.classList.remove('on'); _devEditing = false; }
