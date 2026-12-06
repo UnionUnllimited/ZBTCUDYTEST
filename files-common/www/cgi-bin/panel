@@ -871,6 +871,15 @@ run_ping_checks(){
 }
 
 MAC="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr '[:lower:]' '[:upper:]' || echo N/A)"
+# A router with its own label (titan-factory): the passwords are printed
+# on it, so the pages point there instead of naming admin/admin.
+FACTORY=0
+/usr/bin/titan-factory env >/dev/null 2>&1 && FACTORY=1
+if [ "$FACTORY" = 1 ]; then
+  LOGIN_HINT="Логин <b>admin</b>, пароль на наклейке снизу роутера"
+else
+  LOGIN_HINT="По умолчанию: <b>admin / admin</b>"
+fi
 
 # Каждая из трёх строк раньше поднимала цепочку printf|tr|sed|head|
 # urldecode — около пятнадцати процессов на КАЖДЫЙ запрос к панели,
@@ -1031,6 +1040,36 @@ if [ "$need_auth" = "0" ] && [ "${FORM_action:-}" = "logout" ]; then
   echo "Set-Cookie: ATLSESS=deleted; Path=/; Max-Age=0"
   echo "Location: /cgi-bin/panel"
   echo ""; exit 0
+fi
+
+# ─── API: data for the label (/label/) ──────────────────────────
+# The first print at the flashing station needs no login: right after a
+# fresh flash nobody knows the panel password yet, and the label is how
+# it gets out. Only once, and only from the main LAN (not the guest
+# network). Every later print needs a session.
+if [ "${GET_ACT:-}" = "api_label" ]; then
+  echo "Content-type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store, no-cache"
+  echo ""
+  LB_JSON="$(/usr/bin/titan-factory json 2>/dev/null || true)"
+  if [ -z "$LB_JSON" ]; then
+    echo '{"error":"none"}'; exit 0
+  fi
+  LB_OK=0
+  [ "$need_auth" = "0" ] && LB_OK=1
+  if [ "$LB_OK" = 0 ]; then
+    LB_LAN="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
+    case "$LB_JSON" in *'"printed":false'*)
+      [ -n "$LB_LAN" ] && [ "${REMOTE_ADDR%.*}" = "${LB_LAN%.*}" ] && LB_OK=1 ;;
+    esac
+  fi
+  if [ "$LB_OK" = 1 ]; then
+    /usr/bin/titan-factory printed 2>/dev/null || true
+    echo "$LB_JSON"
+  else
+    echo '{"error":"login"}'
+  fi
+  exit 0
 fi
 
 if [ "$need_auth" = "1" ]; then
@@ -1297,7 +1336,7 @@ input{background:var(--s2) !important;border:1px solid transparent !important;co
       <a class="btn-s" href="${LINK_SUPPORT}" target="_blank" rel="noopener">Поддержка</a>
       <a class="btn-s" href="${LINK_SUB}" target="_blank" rel="noopener">Подписка</a>
     </div>
-    <div class="hint">По умолчанию: <b>admin / admin</b></div>
+    <div class="hint">${LOGIN_HINT}</div>
   </div>
 </div>
 <div class="panel-version">Версия панели: ${ES_PANEL_VER}</div>
@@ -2970,7 +3009,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 
       <div class="fr-sec">Пароль от этой страницы</div>
       <div class="wiz-field">
-        <label>Новый пароль (логин остаётся ${ES_CUR_LOGIN})</label>
+        <label id="wizPassLbl">Новый пароль (логин остаётся ${ES_CUR_LOGIN})</label>
         <div class="pw-wrap">
           <input class="inp" id="wizPass" type="password" placeholder="Не короче 8 символов" autocomplete="new-password">
           <button class="pw-eye" type="button" onclick="togglePw('wizPass')"><svg class="ic"><use href="#i-eye"/></svg></button>
@@ -4524,6 +4563,7 @@ function toggleTheme(){
 
 // ── Мастер первого запуска ────────────────────────────────
 var ATL_SETUP_DONE = '${SETUP_DONE}';
+var ATL_FACTORY = '${FACTORY}';
 var _wizStep = 0;
 var _wizSkipWifi = false;
 var _wizSkipWan  = false;
@@ -4689,7 +4729,7 @@ var HELP = {
   yt: ['YouTube и Discord', '<p>Провайдеры замедляют YouTube и Discord. Роутер подбирает способ обойти замедление и пускает их напрямую, без VPN.</p><p>Если способ перестал работать, сервис через несколько минут сам уходит в VPN, а роутер ищет новый. «Найти обход заново» запускает поиск сразу, он идёт до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
   sub: ['Подписка', '<p>Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё.</p><p>Продлить её можно в Telegram-боте. После оплаты роутер включится сам в течение нескольких минут.</p><p><a class="btn primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Открыть бота</a></p>'],
   wifi: ['Wi-Fi', '<p>Одна сеть работает на 2,4 и 5 ГГц, устройство само выбирает частоту. Название пишется латиницей.</p><p>После сохранения Wi-Fi перезапустится, устройства нужно будет подключить заново. Отдельная сеть для 5 ГГц нужна, только если старое устройство не подключается.</p>'],
-  panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера. Логин остаётся admin.</p><p>Если забудете пароль, держите кнопку Reset на роутере дольше 3 секунд: настройки вернутся к заводским, логин и пароль станут admin / admin.</p>'],
+  panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера. Логин остаётся admin.</p><p>Если забудете пароль, держите кнопку Reset на роутере дольше 3 секунд: настройки вернутся к заводским, логин и пароль станут такими, как на наклейке снизу роутера (на старых роутерах без наклейки: admin / admin).</p>'],
   vpnoff: ['Выключить VPN', '<p>VPN выключится для всей сети: заблокированные сайты перестанут открываться, YouTube и Discord останутся без обхода. Включить обратно можно этой же кнопкой.</p>'],
   wan: ['Подключение к провайдеру', '<p>Почти всегда подходит DHCP. PPPoE, L2TP или PPTP выбирают, если в договоре указаны логин и пароль, статический IP: если провайдер выдал постоянный адрес.</p>'],
   guest: ['Гостевая сеть', '<p>Отдельная сеть Wi-Fi для гостей и детей. Интернет в ней без VPN, к вашим устройствам доступа нет.</p>'],
@@ -4744,7 +4784,9 @@ function frSave(){
   if(hasCyrillic(name) || !isAscii(name)){ frErr('Название сети: только латинские буквы, цифры и знаки.'); return; }
   if(name.length > 26){ frErr('Название сети: не длиннее 26 символов.'); return; }
   if(key.length < 8 || !isAsciiNoSpace(key)){ frErr('Пароль Wi-Fi: не короче 8 символов, латиницей, без пробелов.'); return; }
-  if(pass.length < 8 || !isAsciiNoSpace(pass)){ frErr('Пароль от страницы: не короче 8 символов, латиницей, без пробелов.'); return; }
+  // With a label the panel password may stay as printed: empty keeps it.
+  var passOptional = (ATL_FACTORY === '1' && pass === '');
+  if(!passOptional && (pass.length < 8 || !isAsciiNoSpace(pass))){ frErr('Пароль от страницы: не короче 8 символов, латиницей, без пробелов.'); return; }
   var f = {action:'setup_wizard', ssid_24:'Titan-'+name, key_24:key, ssid_5:'Titan-'+name, key_5:key, new_user:ATL_CUR_LOGIN, new_pass:pass};
   var ppp = g('wizWanPPP');
   if(ppp && ppp.style.display !== 'none'){
@@ -4774,6 +4816,10 @@ window.addEventListener('load', function(){
   // Cards appear as they are: no staggered fade-in.
   initSsidFields();
   accNotes();
+  if(ATL_FACTORY === '1'){
+    var wl = g('wizPassLbl'); if(wl) wl.textContent = 'Новый пароль. Оставьте пустым, чтобы остался пароль с наклейки';
+    var wp = g('wizPass'); if(wp) wp.placeholder = 'Как на наклейке';
+  }
   if(ATL_WIFI5_SEP === '1') wifi5Toggle(true);
   if(ATL_SETUP_DONE !== '1'){ var _fi = g('frInet'); if(_fi && _fi.classList.contains('bad')) frPppToggle(); }
   // Статус обновления отрисован сервером в data-атрибутах — расшифровываем

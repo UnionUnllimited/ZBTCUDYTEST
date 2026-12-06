@@ -38,6 +38,21 @@ WIFI_KEY="11111118"
 MARKER="/etc/titan_installed"
 if [ -f "$MARKER" ]; then FRESH=0; else FRESH=1; fi
 
+# Per-router credentials for the label (/usr/bin/titan-factory): a fresh
+# flash gets its own Wi-Fi name, Wi-Fi password and panel password. An
+# update keeps the file, and the customer's own settings stay untouched
+# anyway (FRESH=0). Without the file the shared defaults above remain.
+PANEL_PASS="admin"
+if [ "$FRESH" = 1 ] && [ -x /usr/bin/titan-factory ]; then
+  /usr/bin/titan-factory init
+fi
+if /usr/bin/titan-factory env >/dev/null 2>&1; then
+  F_SSID="$(/usr/bin/titan-factory env | sed -n 's/^F_SSID=//p')"
+  F_KEY="$(/usr/bin/titan-factory env | sed -n 's/^F_KEY=//p')"
+  F_PASS="$(/usr/bin/titan-factory env | sed -n 's/^F_PASS=//p')"
+  WIFI_SSID_24="$F_SSID"; WIFI_SSID_5="$F_SSID"; WIFI_KEY="$F_KEY"; PANEL_PASS="$F_PASS"
+fi
+
 # ── [1/8] Директории ────────────────────────────────────────────
 step "[1/8] Подготовка окружения"
 mkdir -p "$CGI_DIR"
@@ -49,12 +64,20 @@ step "[2/8] Проверяем UCI-конфигурацию"
 if [ -s "$CONF" ]; then
   ok "Конфиг панели уже есть — логин и пароль клиента сохранены"
 else
-cat >"$CONF" <<'UCI'
+cat >"$CONF" <<UCI
 config atl_panel 'main'
   option user 'admin'
-  option pass 'admin'
+  option pass '$PANEL_PASS'
 UCI
   ok "UCI-конфиг создан"
+fi
+# The image ships atl_panel with admin/admin; a fresh flash with its own
+# credentials gets the panel password from the label instead.
+if [ "$FRESH" = 1 ] && [ "$PANEL_PASS" != "admin" ]; then
+  uci -q set atl_panel.main.user='admin'
+  uci -q set atl_panel.main.pass="$PANEL_PASS"
+  uci -q commit atl_panel
+  ok "Пароль панели: как на наклейке"
 fi
 
 # ── Адрес манифеста обновлений ───────────────────────────────────

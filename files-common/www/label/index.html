@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Наклейка Titan Router</title>
+<!--
+  Label for the bottom of the router, 58 x 40 mm, for a thermal label
+  printer (203 dpi). Data comes from /cgi-bin/panel?action=api_label
+  (titan-factory). Open with ?print=1 to print right away: together
+  with Chrome's --kiosk-printing that is one action per router.
+  Thermal printers print black only: no grey, bold small text.
+-->
+<style>
+@page { size: 58mm 40mm; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; color: #000; }
+.screen { max-width: 520px; margin: 24px auto; padding: 0 16px; }
+.screen h1 { font-size: 20px; margin-bottom: 8px; }
+.screen p { font-size: 15px; line-height: 1.45; color: #3c3c43; margin-bottom: 14px; }
+.screen .actions { display: flex; gap: 10px; margin-top: 16px; }
+.screen button { font: inherit; font-size: 16px; font-weight: 600; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #000; color: #fff; }
+.screen button.sec { background: #e5e5ea; color: #000; }
+.preview { background: #fff; border-radius: 12px; padding: 16px; display: flex; justify-content: center; }
+.preview .label { zoom: 1.6; outline: 1px dashed #c7c7cc; }
+
+.label { width: 58mm; height: 40mm; background: #fff; position: relative; overflow: hidden; padding: 2mm 2mm 1.5mm 2mm; }
+.label .qr { position: absolute; left: 1.5mm; top: 1.5mm; width: 25mm; height: 25mm; }
+.label .qr svg { width: 25mm; height: 25mm; display: block; }
+.label .scan { position: absolute; left: 1.5mm; top: 27mm; width: 25mm; text-align: center; font-size: 5.6pt; font-weight: 700; line-height: 1.15; }
+.label .info { position: absolute; left: 28.5mm; top: 1.8mm; right: 1.5mm; }
+.label .k { font-size: 5.8pt; font-weight: 700; line-height: 1.1; }
+.label .v { font-size: 10.5pt; font-weight: 700; line-height: 1.15; margin-bottom: 1.6mm; word-break: break-all; }
+.label .mono { font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace; letter-spacing: .1pt; }
+.label .v.small { font-size: 9pt; }
+.label .foot { position: absolute; left: 2mm; right: 2mm; bottom: 1.4mm; display: flex; justify-content: space-between; font-size: 5.4pt; font-weight: 700; border-top: .3mm solid #000; padding-top: .7mm; }
+
+@media print {
+  html, body { background: #fff; width: 58mm; height: 40mm; }
+  .screen > :not(.preview), .screen .actions { display: none !important; }
+  .screen { margin: 0; padding: 0; max-width: none; }
+  .preview { padding: 0; border-radius: 0; display: block; }
+  .preview .label { zoom: 1; outline: 0; }
+}
+</style>
+</head>
+<body>
+<div class="screen">
+  <h1>Наклейка роутера</h1>
+  <p id="msg">Загружаем данные роутера…</p>
+  <div class="preview" id="preview" hidden>
+    <div class="label" id="label">
+      <div class="qr" id="qr"></div>
+      <div class="scan">Наведите камеру,<br>чтобы подключиться</div>
+      <div class="info">
+        <div class="k">Сеть Wi-Fi</div>
+        <div class="v" id="lSsid"></div>
+        <div class="k">Пароль Wi-Fi</div>
+        <div class="v mono" id="lKey"></div>
+        <div class="k">Настройки: titan.lan</div>
+        <div class="k">Логин admin, пароль:</div>
+        <div class="v mono" id="lPanel"></div>
+      </div>
+      <div class="foot"><span>Titan Router</span><span id="lMac"></span></div>
+    </div>
+  </div>
+  <div class="actions" id="actions" hidden>
+    <button type="button" onclick="window.print()">Напечатать</button>
+    <button type="button" class="sec" onclick="location.href='/cgi-bin/panel'">Панель</button>
+  </div>
+</div>
+<script src="qrcode.js"></script>
+<script>
+(function () {
+  function g(id) { return document.getElementById(id); }
+  function say(t) { g('msg').textContent = t; }
+
+  // WIFI: payload escaping (\ ; , : " are special).
+  function esc(s) { return String(s).replace(/([\\;,:"])/g, '\\$1'); }
+
+  function qrSvg(text) {
+    var q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    var n = q.getModuleCount(), m = 2, size = n + m * 2, d = '';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (q.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+      }
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size +
+      '" shape-rendering="crispEdges"><rect width="' + size + '" height="' + size +
+      '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+  }
+
+  function show(d) {
+    g('lSsid').textContent = d.ssid;
+    g('lKey').textContent = d.key;
+    g('lPanel').textContent = d.pass;
+    g('lMac').textContent = d.mac ? 'MAC ' + d.mac : '';
+    g('qr').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(d.ssid) + ';P:' + esc(d.key) + ';;');
+    g('preview').hidden = false;
+    g('actions').hidden = false;
+    say('Проверьте данные и напечатайте. Наклейка клеится на дно роутера.');
+    if (/[?&]print=1/.test(location.search)) {
+      setTimeout(function () {
+        window.print();
+        say('Отправлено на печать. Можно отключать роутер.');
+      }, 300);
+    }
+  }
+
+  fetch('/cgi-bin/panel?action=api_label', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.ssid) { show(d); return; }
+      if (d && d.error === 'login') {
+        say('Наклейку для этого роутера уже печатали. Чтобы напечатать ещё раз, войдите в панель (логин admin, пароль на наклейке) и откройте эту страницу снова.');
+        g('actions').hidden = false;
+        return;
+      }
+      say('На этом роутере нет своих паролей для наклейки: он прошит старой версией.');
+    })
+    .catch(function () { say('Роутер не ответил. Проверьте, что компьютер подключён к нему кабелем, и обновите страницу.'); });
+})();
+</script>
+</body>
+</html>

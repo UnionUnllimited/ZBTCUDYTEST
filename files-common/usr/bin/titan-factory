@@ -1,0 +1,75 @@
+#!/bin/sh
+# Per-router credentials that go on the label: the Wi-Fi name and
+# password and the panel password.
+#
+# Created once, on the first boot of a fresh flash (uci-defaults), and
+# never again: the file survives sysupgrade (lib/upgrade/keep.d) and the
+# reset button (it only restores settings from these values), so the
+# label stays true for the whole life of the router.
+#
+#   titan-factory init      create the file if there is none
+#   titan-factory env       F_SSID=..., F_KEY=..., F_PASS=... lines
+#   titan-factory json      the same as JSON, for the label page
+#   titan-factory printed   remember that the label was printed
+#
+# Characters: lowercase letters and digits without the look-alikes
+# (0/o, 1/l/i): people type these from a sticker, often on a TV remote.
+# 10 of 31 symbols is ~49 bits for Wi-Fi, 8 is ~40 bits for the panel
+# (online guessing only, one try per second).
+
+F=/etc/titan/factory
+ALPHA='abcdefghjkmnpqrstuvwxyz23456789'
+UPPER='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+rand() { # alphabet length
+	local _a _n _out _b
+	_a="$1"; _n="$2"; _out=""
+	while [ ${#_out} -lt "$_n" ]; do
+		for _b in $(od -An -tu1 -N48 /dev/urandom); do
+			# 248 = 31 * 8: dropping the rest keeps every symbol equally likely.
+			[ "$_b" -lt 248 ] || continue
+			_out="$_out$(printf '%s' "$_a" | cut -c$(( _b % 31 + 1 )))"
+			[ ${#_out} -ge "$_n" ] && break
+		done
+	done
+	printf '%s' "$_out"
+}
+
+valid() {
+	[ -s "$F" ] || return 1
+	grep -q '^F_SSID=Titan-' "$F" && grep -q '^F_KEY=.\{8,\}' "$F" && grep -q '^F_PASS=.\{8,\}' "$F"
+}
+
+cmd_init() {
+	valid && return 0
+	mkdir -p /etc/titan
+	umask 077
+	{
+		echo "F_SSID=Titan-$(rand "$UPPER" 4)"
+		echo "F_KEY=$(rand "$ALPHA" 10)"
+		echo "F_PASS=$(rand "$ALPHA" 8)"
+		echo "F_PRINTED=0"
+	} > "$F.tmp" && mv "$F.tmp" "$F"
+	logger -t titan "factory credentials created"
+}
+
+get() { sed -n "s/^$1=//p" "$F" 2>/dev/null | head -n 1; }
+
+case "${1:-}" in
+init)
+	cmd_init ;;
+env)
+	valid || exit 1
+	cat "$F" ;;
+json)
+	valid || exit 1
+	mac="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr 'a-f' 'A-F')"
+	printf '{"ssid":"%s","key":"%s","user":"admin","pass":"%s","mac":"%s","printed":%s}\n' \
+		"$(get F_SSID)" "$(get F_KEY)" "$(get F_PASS)" "$mac" \
+		"$([ "$(get F_PRINTED)" = 1 ] && echo true || echo false)" ;;
+printed)
+	valid || exit 1
+	sed -i 's/^F_PRINTED=.*/F_PRINTED=1/' "$F" ;;
+*)
+	echo "usage: titan-factory init|env|json|printed"; exit 1 ;;
+esac
