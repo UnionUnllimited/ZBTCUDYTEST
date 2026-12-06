@@ -24,16 +24,22 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
 .preview { background: #fff; border-radius: 12px; padding: 16px; display: flex; justify-content: center; }
 .preview .label { zoom: 1.6; outline: 1px dashed #c7c7cc; }
 
-.label { width: 58mm; height: 40mm; background: #fff; position: relative; overflow: hidden; padding: 2mm 2mm 1.5mm 2mm; }
-.label .qr { position: absolute; left: 1.5mm; top: 1.5mm; width: 25mm; height: 25mm; }
-.label .qr svg { width: 25mm; height: 25mm; display: block; }
-.label .scan { position: absolute; left: 1.5mm; top: 27mm; width: 25mm; text-align: center; font-size: 5.6pt; font-weight: 700; line-height: 1.15; }
-.label .info { position: absolute; left: 28.5mm; top: 1.8mm; right: 1.5mm; }
-.label .k { font-size: 5.8pt; font-weight: 700; line-height: 1.1; }
-.label .v { font-size: 10.5pt; font-weight: 700; line-height: 1.15; margin-bottom: 1.6mm; word-break: break-all; }
-.label .mono { font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace; letter-spacing: .1pt; }
-.label .v.small { font-size: 9pt; }
-.label .foot { position: absolute; left: 2mm; right: 2mm; bottom: 1.4mm; display: flex; justify-content: space-between; font-size: 5.4pt; font-weight: 700; border-top: .3mm solid #000; padding-top: .7mm; }
+.label { width: 58mm; height: 40mm; background: #fff; position: relative; overflow: hidden; }
+.label .qr { position: absolute; top: 1.5mm; width: 18.5mm; height: 18.5mm; }
+.label .qr svg { width: 18.5mm; height: 18.5mm; display: block; }
+.label .qr.wifi { left: 1.5mm; }
+.label .qr.doc { left: 21mm; }
+.label .cap { position: absolute; top: 20.2mm; width: 18.5mm; text-align: center; font-size: 5.6pt; font-weight: 700; line-height: 1; }
+.label .cap.wifi { left: 1.5mm; }
+.label .cap.doc { left: 21mm; }
+.label .brand { position: absolute; left: 41mm; right: 1.5mm; top: 2mm; font-size: 8.5pt; font-weight: 700; line-height: 1.1; }
+.label .mac { position: absolute; left: 41mm; right: 1.5mm; top: 13.2mm; font-size: 4.9pt; font-weight: 700; line-height: 1.25; }
+.label .rule { position: absolute; left: 1.5mm; right: 1.5mm; top: 23.2mm; border-top: .3mm solid #000; }
+.label .creds { position: absolute; left: 1.5mm; right: 1.5mm; top: 24.2mm; display: grid; grid-template-columns: 15.5mm 1fr; row-gap: .55mm; align-items: baseline; }
+.label .k { font-size: 5.6pt; font-weight: 700; }
+.label .v { font-size: 7.5pt; font-weight: 700; white-space: nowrap; }
+.label .v.big { font-size: 9.5pt; }
+.label .mono { font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace; }
 
 @media print {
   html, body { background: #fff; width: 58mm; height: 40mm; }
@@ -50,18 +56,19 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
   <p id="msg">Загружаем данные роутера…</p>
   <div class="preview" id="preview" hidden>
     <div class="label" id="label">
-      <div class="qr" id="qr"></div>
-      <div class="scan">Наведите камеру,<br>чтобы подключиться</div>
-      <div class="info">
-        <div class="k">Сеть Wi-Fi</div>
-        <div class="v" id="lSsid"></div>
-        <div class="k">Пароль Wi-Fi</div>
-        <div class="v mono" id="lKey"></div>
-        <div class="k">Настройки: titan.lan</div>
-        <div class="k">Логин admin, пароль:</div>
-        <div class="v mono" id="lPanel"></div>
+      <div class="qr wifi" id="qrWifi"></div>
+      <div class="qr doc" id="qrDoc"></div>
+      <div class="cap wifi">Подключить Wi-Fi</div>
+      <div class="cap doc">Инструкция</div>
+      <div class="brand">Titan<br>Router</div>
+      <div class="mac" id="lMac"></div>
+      <div class="rule"></div>
+      <div class="creds">
+        <div class="k">Сеть Wi-Fi</div><div class="v big" id="lSsid"></div>
+        <div class="k">Пароль Wi-Fi</div><div class="v big mono" id="lKey"></div>
+        <div class="k">Настройки</div><div class="v" id="lIp"></div>
+        <div class="k">Логин, пароль</div><div class="v mono" id="lPanel"></div>
       </div>
-      <div class="foot"><span>Titan Router</span><span id="lMac"></span></div>
     </div>
   </div>
   <div class="actions" id="actions" hidden>
@@ -78,8 +85,8 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
   // WIFI: payload escaping (\ ; , : " are special).
   function esc(s) { return String(s).replace(/([\\;,:"])/g, '\\$1'); }
 
-  function qrSvg(text) {
-    var q = qrcode(0, 'M');
+  function qrSvg(text, level) {
+    var q = qrcode(0, level);
     q.addData(text);
     q.make();
     var n = q.getModuleCount(), m = 2, size = n + m * 2, d = '';
@@ -94,11 +101,16 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
   }
 
   function show(d) {
+    var ip = d.ip || '192.168.14.1';
     g('lSsid').textContent = d.ssid;
     g('lKey').textContent = d.key;
-    g('lPanel').textContent = d.pass;
-    g('lMac').textContent = d.mac ? 'MAC ' + d.mac : '';
-    g('qr').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(d.ssid) + ';P:' + esc(d.key) + ';;');
+    g('lIp').textContent = ip;
+    g('lPanel').textContent = d.user + ' / ' + d.pass;
+    g('lMac').innerHTML = d.mac ? 'MAC<br>' + d.mac.slice(0, 8) + '<br>' + d.mac.slice(9) : '';
+    // Wi-Fi first: the instruction is on the router itself, so it opens
+    // once the phone is on the router's Wi-Fi, even without internet.
+    g('qrWifi').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(d.ssid) + ';P:' + esc(d.key) + ';;', 'M');
+    g('qrDoc').innerHTML = qrSvg('http://' + ip + '/instruction', 'M');
     g('preview').hidden = false;
     g('actions').hidden = false;
     say('Проверьте данные и напечатайте. Наклейка клеится на дно роутера.');

@@ -64,8 +64,9 @@ env)
 json)
 	valid || exit 1
 	mac="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr 'a-f' 'A-F')"
-	printf '{"ssid":"%s","key":"%s","user":"admin","pass":"%s","mac":"%s","printed":%s}\n' \
-		"$(get F_SSID)" "$(get F_KEY)" "$(get F_PASS)" "$mac" \
+	ip="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+	printf '{"ssid":"%s","key":"%s","user":"admin","pass":"%s","mac":"%s","ip":"%s","printed":%s}\n' \
+		"$(get F_SSID)" "$(get F_KEY)" "$(get F_PASS)" "$mac" "${ip:-192.168.14.1}" \
 		"$([ "$(get F_PRINTED)" = 1 ] && echo true || echo false)" ;;
 printed)
 	valid || exit 1
