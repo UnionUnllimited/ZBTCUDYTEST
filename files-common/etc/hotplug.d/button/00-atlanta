@@ -33,6 +33,9 @@ if [ -n "$F_PASS" ]; then
   uci -q set atl_panel.main.user='admin'
   uci -q set atl_panel.main.pass="$F_PASS"
   uci -q commit atl_panel
+  # Lost or worn label: after a reset the label page opens once more
+  # without login, for a computer on a cable (see api_label).
+  /usr/bin/titan-factory unlock 2>/dev/null || true
 fi
 rm -f /tmp/atl_panel_sid /tmp/atl_panel_update.lock 2>/dev/null
 

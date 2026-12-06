@@ -11,6 +11,8 @@
 #   titan-factory env       F_SSID=..., F_KEY=..., F_PASS=... lines
 #   titan-factory json      the same as JSON, for the label page
 #   titan-factory printed   remember that the label was printed
+#   titan-factory unlock    allow one more print without login (reset
+#                           button: the way back for a lost label)
 #
 # Characters: lowercase letters and digits without the look-alikes
 # (0/o, 1/l/i): people type these from a sticker, often on a TV remote.
@@ -71,6 +73,9 @@ json)
 printed)
 	valid || exit 1
 	sed -i 's/^F_PRINTED=.*/F_PRINTED=1/' "$F" ;;
+unlock)
+	valid || exit 1
+	sed -i 's/^F_PRINTED=.*/F_PRINTED=0/' "$F" ;;
 *)
-	echo "usage: titan-factory init|env|json|printed"; exit 1 ;;
+	echo "usage: titan-factory init|env|json|printed|unlock"; exit 1 ;;
 esac

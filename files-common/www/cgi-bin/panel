@@ -875,8 +875,10 @@ MAC="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr '[:lower:]' '[:upper:]
 # on it, so the pages point there instead of naming admin/admin.
 FACTORY=0
 /usr/bin/titan-factory env >/dev/null 2>&1 && FACTORY=1
+LOGIN_LOST=""
 if [ "$FACTORY" = 1 ]; then
   LOGIN_HINT="Логин <b>admin</b>, пароль на наклейке снизу роутера"
+  LOGIN_LOST='<div class="hint">Нет наклейки? Подключите компьютер к роутеру кабелем, зажмите Reset на 3 секунды, дождитесь перезагрузки и откройте <b>192.168.14.1/label/</b></div>'
 else
   LOGIN_HINT="По умолчанию: <b>admin / admin</b>"
 fi
@@ -1045,8 +1047,11 @@ fi
 # ─── API: data for the label (/label/) ──────────────────────────
 # The first print at the flashing station needs no login: right after a
 # fresh flash nobody knows the panel password yet, and the label is how
-# it gets out. Only once, and only from the main LAN (not the guest
-# network). Every later print needs a session.
+# it gets out. Only once, only from the main LAN (not the guest network)
+# and only over a cable: whoever plugs a cable in has the router in his
+# hands and could read the label anyway, while a Wi-Fi guest has not.
+# The reset button allows it once more, for a lost label. Every other
+# print needs a session.
 if [ "${GET_ACT:-}" = "api_label" ]; then
   echo "Content-type: application/json; charset=utf-8"
   echo "Cache-Control: no-store, no-cache"
@@ -1062,6 +1067,18 @@ if [ "${GET_ACT:-}" = "api_label" ]; then
     case "$LB_JSON" in *'"printed":false'*)
       [ -n "$LB_LAN" ] && [ "${REMOTE_ADDR%.*}" = "${LB_LAN%.*}" ] && LB_OK=1 ;;
     esac
+    # Wi-Fi clients are not "in hand": their address must not be in any
+    # access point's station list.
+    if [ "$LB_OK" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
+      LB_MAC="$(ip neigh show "${REMOTE_ADDR:-x}" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="lladdr") print $(i+1)}' | head -n 1)"
+      if [ -z "$LB_MAC" ]; then
+        LB_OK=0
+      else
+        for LB_IF in $(iwinfo 2>/dev/null | awk '/ESSID/ {print $1}'); do
+          iwinfo "$LB_IF" assoclist 2>/dev/null | grep -qi "$LB_MAC" && LB_OK=0
+        done
+      fi
+    fi
   fi
   if [ "$LB_OK" = 1 ]; then
     /usr/bin/titan-factory printed 2>/dev/null || true
@@ -1337,6 +1354,7 @@ input{background:var(--s2) !important;border:1px solid transparent !important;co
       <a class="btn-s" href="${LINK_SUB}" target="_blank" rel="noopener">Подписка</a>
     </div>
     <div class="hint">${LOGIN_HINT}</div>
+    ${LOGIN_LOST}
   </div>
 </div>
 <div class="panel-version">Версия панели: ${ES_PANEL_VER}</div>
