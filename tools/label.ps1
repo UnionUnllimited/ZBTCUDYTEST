@@ -36,8 +36,16 @@ try {
 
 if ($d.error -eq 'login') {
 	# Printed before: take it from our own records, by the router's MAC.
-	$n = Get-NetNeighbor -IPAddress $Router -ErrorAction SilentlyContinue | Select-Object -First 1
-	$mac = if ($n) { ($n.LinkLayerAddress -replace '-', ':').ToUpper() } else { '' }
+	$mac = ''
+	$n = Get-NetNeighbor -IPAddress $Router -ErrorAction SilentlyContinue |
+		Where-Object { $_.LinkLayerAddress -and $_.LinkLayerAddress -ne '00-00-00-00-00-00' } | Select-Object -First 1
+	if ($n) { $mac = $n.LinkLayerAddress }
+	if (-not $mac) {
+		# Older Windows or an empty neighbour cache: ask arp.
+		$line = (arp -a $Router) -match ('^\s*' + [regex]::Escape($Router) + '\s')
+		if ($line) { $mac = ($line[0] -split '\s+')[2] }
+	}
+	$mac = ($mac -replace '-', ':').ToUpper()
 	$row = $null
 	if ($mac -and (Test-Path $csv)) {
 		$row = Import-Csv $csv | Where-Object { $_.mac -eq $mac } | Select-Object -Last 1
