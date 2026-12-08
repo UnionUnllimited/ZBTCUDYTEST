@@ -1412,6 +1412,35 @@ dev_kind_mac(){
   case "$1" in ?[26ae]:*) printf '%s' "Телефон или планшет" ;; esac
 }
 
+# ─── API: renewal straight from this page ───────────────────────
+# The shop backend makes the PLATEGA link (the merchant key must not live
+# on the router). The router proves who it is with the token of its own
+# subscription link. Works without the VPN and without Telegram: exactly
+# when the subscription has run out.
+pay_api(){ # path [plan_id]
+  _base="$(uci -q get titan.main.pay_api 2>/dev/null || true)"
+  [ -n "$_base" ] || _base="https://vbotrouters.titanvps.click"
+  _tok="$(uci -q get titan.main.sub_url 2>/dev/null | sed 's/[?#].*//; s#/*$##; s#.*/##' | tr -cd 'A-Za-z0-9_-')"
+  _mac="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr -cd '0-9a-fA-F:')"
+  _plan="$(printf '%s' "${2:-0}" | tr -cd '0-9')"
+  [ -n "$_tok" ] || { echo '{"ok":false,"error":"На роутере нет подписки. Напишите в поддержку."}'; return 0; }
+  curl -s -m 20 --connect-timeout 8 -H 'Content-Type: application/json' \
+    -d "{\"mac\":\"$_mac\",\"token\":\"$_tok\",\"plan_id\":${_plan:-0}}" \
+    "$_base/api/v1/router-pay/$1" 2>/dev/null \
+    || echo '{"ok":false,"error":"Сервер оплаты не ответил. Попробуйте ещё раз через минуту или оплатите в Telegram-боте."}'
+}
+if [ "${GET_ACT:-}" = "api_pay_state" ] || [ "${GET_ACT:-}" = "api_pay_start" ]; then
+  echo "Content-type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo ""
+  if [ "$GET_ACT" = "api_pay_state" ]; then
+    pay_api state
+  else
+    pay_api start "$(printf '%s' "${QUERY_STRING:-}" | sed -n 's/.*[?&]*plan=\([0-9]*\).*/\1/p')"
+  fi
+  exit 0
+fi
+
 if [ "${GET_ACT:-}" = "api_devices" ]; then
   echo "Content-type: application/json; charset=utf-8"
   echo "Cache-Control: no-store, no-cache"
@@ -2113,7 +2142,7 @@ if [ "$SUB_UNPAID" = "1" ]; then
   SUB_BANNER='<div class="sub-unpaid">
     <div class="sub-unpaid-title">Подписка не оплачена</div>
     <p>VPN, YouTube и Discord приостановлены, обычный интернет работает. После оплаты роутер включится сам в течение нескольких минут.</p>
-    <a class="btn primary" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Оплатить в Telegram-боте</a>
+    <button class="btn primary" type="button" onclick="payOpen()">Оплатить</button>
   </div>'
 fi
 
@@ -3066,6 +3095,24 @@ button.item:active{background:rgba(228,232,237,.05)}
 </div>
 
 <!-- ══ Sheets: Wi-Fi and devices ══ -->
+<div class="sheet" id="paySheet" onclick="sheetClose('paySheet')">
+  <div class="sheet-box" onclick="event.stopPropagation()">
+    <!-- Subscription: term and renewal with a PLATEGA link -->
+    <div class="vpn-title">Подписка</div>
+    <p class="sheet-note" id="payTerm">${ST_SUB}</p>
+    <p class="sheet-note">Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё. После оплаты роутер включится сам в течение нескольких минут.</p>
+    <div class="fr-sec">Продлить</div>
+    <div class="srv-list" id="payPlans"><p class="sheet-note" style="padding:12px 14px;margin:0">Загружаем тарифы…</p></div>
+    <div id="payLinkBox" style="display:none;text-align:center;margin-top:14px">
+      <a class="btn primary" id="payLink" href="#" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Перейти к оплате</a>
+      <p class="sheet-note" style="margin-top:12px">Или наведите камеру телефона на код, чтобы оплатить с него</p>
+      <div id="payQr" style="width:180px;height:180px;margin:6px auto 0;background:#fff;border-radius:12px;padding:8px"></div>
+    </div>
+    <p class="sheet-note" id="payErr" style="color:var(--bad);display:none"></p>
+    <a class="link-btn" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener" style="display:block;margin-top:10px">Оплатить в Telegram-боте</a>
+  </div>
+</div>
+
 <div class="sheet" id="vpnSheet" onclick="sheetClose('vpnSheet')">
   <div class="sheet-box" onclick="event.stopPropagation()">
     <!-- VPN: on/off and the server; the list is drawn from #pw_node -->
@@ -3475,7 +3522,7 @@ button.item:active{background:rgba(228,232,237,.05)}
       <button class="g-row" type="button" onclick="sheetOpen('vpnSheet')"><span class="st-dot ${BYPASS_DOT}"></span><span class="g-name">VPN</span><span class="g-val"><span id="bypass-label-card" data-srv="${ES_VPN_SHORT}">${ES_VPN_ROW}</span></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${YT_DOT}"></span><span class="g-name">YouTube</span><span class="g-val">${YT_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${DC_DOT}"></span><span class="g-name">Discord</span><span class="g-val">${DC_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
-      <button class="g-row" type="button" onclick="helpShow('sub')"><span class="st-dot ${SUB_DOT}"></span><span class="g-name">Подписка</span><span class="g-val">${ST_SUB}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="payOpen()"><span class="st-dot ${SUB_DOT}"></span><span class="g-name">Подписка</span><span class="g-val">${ST_SUB}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
     </div>
     <div class="info-hint warn" id="bypass-desc" style="display:none">${BYPASS_DESC}</div>
 
@@ -4546,6 +4593,72 @@ function nodeBaseLabel(opt){
   if(b === null){ b = opt.text; opt.setAttribute('data-base', b); }
   return b;
 }
+// ── Renewal: plans and a payment link from the shop backend ──
+var _payPlans = null;
+function payOpen(){
+  sheetOpen('paySheet');
+  if(_payPlans) return;
+  fetch('/cgi-bin/panel?action=api_pay_state', {credentials:'same-origin', cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(!d || !d.ok){ payErr(d && d.error); g('payPlans').innerHTML = ''; return; }
+      _payPlans = d.plans || [];
+      var html = '';
+      for(var i = 0; i < _payPlans.length; i++){
+        var p = _payPlans[i];
+        var pn = Number(p.price);
+        var price = isNaN(pn) ? String(p.price || '') : (pn % 1 === 0 ? String(pn) : pn.toFixed(2));
+        html += '<button class="srv-row" type="button" onclick="payStart(' + Number(p.id) + ', this)">'
+          + '<span class="srv-name">' + escHtml(p.title || '') + '</span>'
+          + '<span class="srv-ping" style="color:var(--txt);font-weight:600">' + escHtml(price) + ' ₽</span></button>';
+      }
+      g('payPlans').innerHTML = html || '<p class="sheet-note" style="padding:12px 14px;margin:0">Тарифов пока нет, оплатите в Telegram-боте.</p>';
+      var s = d.subscription || {};
+      if(s.until && g('payTerm')){
+        var t = new Date(s.until);
+        if(!isNaN(t)) g('payTerm').textContent = 'Оплачена до ' + t.toLocaleDateString('ru-RU') + (s.left != null ? ', осталось дней: ' + s.left : '');
+      }
+    })
+    .catch(function(){ payErr('Не получилось загрузить тарифы. Проверьте интернет и попробуйте ещё раз.'); });
+}
+function payErr(t){
+  var e = g('payErr'); if(!e) return;
+  var map = {forbidden:'Роутер не узнан сервером оплаты. Напишите в поддержку.', bad_request:'Роутер не узнан сервером оплаты. Напишите в поддержку.'};
+  e.textContent = map[t] || t || 'Оплата сейчас недоступна. Попробуйте позже или оплатите в Telegram-боте.';
+  e.style.display = 'block';
+}
+function payStart(id, btn){
+  var rows = document.querySelectorAll('#payPlans .srv-row');
+  for(var i = 0; i < rows.length; i++) rows[i].classList.toggle('on', rows[i] === btn);
+  var e = g('payErr'); if(e) e.style.display = 'none';
+  g('payLinkBox').style.display = 'none';
+  if(btn) btn.disabled = true;
+  fetch('/cgi-bin/panel?action=api_pay_start&plan=' + Number(id), {credentials:'same-origin', cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(btn) btn.disabled = false;
+      if(!d || !d.ok || !d.pay_url){ payErr(d && d.error); return; }
+      if(!/^https:\/\//.test(d.pay_url)){ payErr(''); return; }
+      g('payLink').href = d.pay_url;
+      g('payLinkBox').style.display = '';
+      payQr(d.pay_url);
+    })
+    .catch(function(){ if(btn) btn.disabled = false; payErr('Сервер оплаты не ответил. Попробуйте ещё раз.'); });
+}
+function payQr(url){
+  var box = g('payQr'); if(!box) return;
+  var draw = function(){
+    var q = qrcode(0, 'M'); q.addData(url); q.make();
+    var n = q.getModuleCount(), d = '';
+    for(var r = 0; r < n; r++) for(var c = 0; c < n; c++) if(q.isDark(r, c)) d += 'M' + c + ' ' + r + 'h1v1h-1z';
+    box.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges" style="width:100%;height:100%"><path d="' + d + '" fill="#000"/></svg>';
+  };
+  if(window.qrcode){ draw(); return; }
+  var sc = document.createElement('script');
+  sc.src = '/label/qrcode.js'; sc.onload = draw;
+  document.head.appendChild(sc);
+}
+
 // Server rows in the VPN sheet, drawn from the hidden #pw_node select.
 function renderSrv(){
   var sel = g('pw_node'), box = g('srvList');
@@ -4825,7 +4938,7 @@ var HELP = {
   vpn: ['VPN', '<p>Сайты, заблокированные в России, роутер открывает через VPN-сервер, остальные напрямую. Так работают все устройства в сети, ставить VPN на телефон не нужно.</p><p>Если на устройстве включён свой VPN, выключите его.</p>'],
   server: ['Сервер VPN', '<p>«Авто» сам выбирает самый быстрый сервер и меняет его, если тот перестал отвечать. Страну вручную стоит выбирать, только если сайту нужна определённая страна.</p><p>«Проверить» показывает, какие серверы отвечают и как быстро. «Отключить VPN» выключает его для всей сети.</p>'],
   yt: ['YouTube и Discord', '<p>Провайдеры замедляют YouTube и Discord. Роутер подбирает способ обойти замедление и пускает их напрямую, без VPN.</p><p>Если способ перестал работать, сервис через несколько минут сам уходит в VPN, а роутер ищет новый. «Найти обход заново» запускает поиск сразу, он идёт до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
-  sub: ['Подписка', '<p>Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё.</p><p>Продлить её можно в Telegram-боте. После оплаты роутер включится сам в течение нескольких минут.</p><p><a class="btn primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Открыть бота</a></p>'],
+  sub: ['Подписка', '<p>Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё.</p><p>Продлить её можно прямо здесь: нажмите «Подписка» на главной и выберите срок. Оплата картой или по СБП, Telegram не нужен. После оплаты роутер включится сам в течение нескольких минут.</p>'],
   wifi: ['Wi-Fi', '<p>Роутер раздаёт две сети с общим паролем. 2,4 ГГц (без приписки) бьёт дальше и подходит телевизорам, приставкам и умным устройствам. 5 ГГц (с припиской -5G) быстрее, к ней удобно подключать телефоны и ноутбуки.</p><p>Название пишется латиницей. После сохранения Wi-Fi перезапустится, устройства нужно будет подключить заново.</p>'],
   panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера. Логин остаётся admin.</p><p>Если забудете пароль, держите кнопку Reset на роутере дольше 3 секунд: настройки вернутся к заводским, логин и пароль станут такими, как на наклейке снизу роутера (на старых роутерах без наклейки: admin / admin).</p>'],
   vpnoff: ['Выключить VPN', '<p>VPN выключится для всей сети: заблокированные сайты перестанут открываться, YouTube и Discord останутся без обхода. Включить обратно можно этой же кнопкой.</p>'],

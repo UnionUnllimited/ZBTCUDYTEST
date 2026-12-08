@@ -8,6 +8,9 @@ config titan 'main'
 	# Optional override for the routing policy URL. Empty = take it from
 	# the "titan-policy-url" subscription header, then the built-in mirrors.
 	option policy_url ''
+	# Shop backend for renewal from the panel (PLATEGA links).
+	# Empty = https://vbotrouters.titanvps.click
+	option pay_api ''
 	# Only nodes whose name contains this substring are used. Empty = all.
 	option keep_filter 'Router_'
 	# A node with this name means the subscription is not paid.
