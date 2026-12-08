@@ -3100,16 +3100,23 @@ button.item:active{background:rgba(228,232,237,.05)}
     <!-- Subscription: term and renewal with a PLATEGA link -->
     <div class="vpn-title">Подписка</div>
     <p class="sheet-note" id="payTerm">${ST_SUB}</p>
-    <p class="sheet-note">Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё. После оплаты роутер включится сам в течение нескольких минут.</p>
+    <p class="sheet-note" id="payInfo">Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё. После оплаты роутер включится сам в течение нескольких минут.</p>
+    <!-- A router given access by hand from the fleet card has nothing to pay -->
+    <div id="payManual" style="display:none">
+      <p class="sheet-note">Доступ на этом роутере подключён вручную, оплачивать его не нужно. Если срок закончится, напишите в поддержку.</p>
+      <a class="link-btn" href="https://t.me/TitanVPSHelp_bot" target="_blank" rel="noopener" style="display:block;margin-top:10px">Написать в поддержку</a>
+    </div>
+    <div id="payRenew">
     <div class="fr-sec">Продлить</div>
     <div class="srv-list" id="payPlans"><p class="sheet-note" style="padding:12px 14px;margin:0">Загружаем тарифы…</p></div>
+    </div>
     <div id="payLinkBox" style="display:none;text-align:center;margin-top:14px">
       <a class="btn primary" id="payLink" href="#" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Перейти к оплате</a>
       <p class="sheet-note" style="margin-top:12px">Или наведите камеру телефона на код, чтобы оплатить с него</p>
       <div id="payQr" style="width:180px;height:180px;margin:6px auto 0;background:#fff;border-radius:12px;padding:8px"></div>
     </div>
     <p class="sheet-note" id="payErr" style="color:var(--bad);display:none"></p>
-    <a class="link-btn" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener" style="display:block;margin-top:10px">Оплатить в Telegram-боте</a>
+    <a class="link-btn" id="payBot" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener" style="display:block;margin-top:10px">Оплатить в Telegram-боте</a>
   </div>
 </div>
 
@@ -4603,6 +4610,16 @@ function payOpen(){
     .then(function(d){
       if(!d || !d.ok){ payErr(d && d.error); g('payPlans').innerHTML = ''; return; }
       _payPlans = d.plans || [];
+      if(d.manual){
+        // Access given by hand: show the term, offer no payment.
+        g('payInfo').style.display = 'none';
+        g('payRenew').style.display = 'none';
+        g('payBot').style.display = 'none';
+        g('payManual').style.display = '';
+        var m = d.subscription || {}, mt = m.until ? new Date(m.until) : null;
+        if(mt && !isNaN(mt) && g('payTerm')) g('payTerm').textContent = 'Действует до ' + mt.toLocaleDateString('ru-RU') + (m.left != null ? ', осталось дней: ' + m.left : '');
+        return;
+      }
       var html = '';
       for(var i = 0; i < _payPlans.length; i++){
         var p = _payPlans[i];
