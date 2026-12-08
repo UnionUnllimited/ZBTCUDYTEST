@@ -2278,10 +2278,7 @@ ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
 ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
 ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
 WIFI5_SEPARATE="0"
-# Custom 5 GHz settings: anything but the default pair (the 2.4 GHz name
-# with "-5G", the same password). Older routers with one shared name are
-# moved to the pair on their next save.
-{ [ "$CUR_5_SSID" != "$CUR_24_SSID-5G" ] && [ "$CUR_5_SSID" != "$CUR_24_SSID" ]; } && WIFI5_SEPARATE="1"
+# The 5 GHz password field opens only when it differs from the 2.4 GHz one.
 [ "$CUR_5_KEY" != "$CUR_24_KEY" ] && WIFI5_SEPARATE="1"
 # What the watchdog found (/usr/bin/titan watch, every 2 minutes): the
 # cable may be fine while the provider passes nothing, or the VPN nodes
@@ -3098,27 +3095,33 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="card-head">
         <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
       </div>
-      <p class="sheet-note">Две сети с общим паролем: 2,4 ГГц бьёт дальше и подходит телевизорам и умным устройствам, 5 ГГц быстрее для телефонов и ноутбуков. После сохранения подключите устройства заново.</p>
-      <label>Название сети 2,4 ГГц</label>
-      <div class="ssid-row">
-        <span class="ssid-pfx">Titan-</span>
-        <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
-        <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
+      <p class="sheet-note">Роутер раздаёт две сети. После сохранения подключите устройства заново.</p>
+
+      <div class="wf-net">
+        <div class="wf-head"><span class="wf-band">2,4 ГГц</span><span class="wf-hint">для телевизоров и умных устройств, бьёт дальше</span></div>
+        <div class="ssid-row">
+          <span class="ssid-pfx">Titan-</span>
+          <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" maxlength="25" oninput="updateSsid24()">
+          <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
+        </div>
       </div>
-      <p class="sheet-note" id="ssid5Auto"></p>
-      <label>Пароль (не короче 8 символов)</label>
+
+      <div class="wf-net">
+        <div class="wf-head"><span class="wf-band">5 ГГц</span><span class="wf-hint">для телефонов и ноутбуков, быстрее</span></div>
+        <div class="ssid-row">
+          <span class="ssid-pfx">Titan-</span>
+          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" maxlength="28" oninput="updateSsid5(true)">
+          <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
+        </div>
+      </div>
+
+      <label>Пароль для обеих сетей</label>
       <div class="pw-wrap">
         <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов">
         <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
       </div>
-      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Своё название и пароль для 5 ГГц</button>
+      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Другой пароль для 5 ГГц</button>
       <div id="wifi5Box" style="display:none">
-        <label>Название сети 5 ГГц</label>
-        <div class="ssid-row">
-          <span class="ssid-pfx">Titan-</span>
-          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" oninput="updateSsid5()">
-          <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
-        </div>
         <label>Пароль 5 ГГц</label>
         <div class="pw-wrap">
           <input id="key_5" type="password" value="${ES_5_KEY}" placeholder="Не короче 8 символов">
@@ -3389,6 +3392,12 @@ button.item:active{background:rgba(228,232,237,.05)}
   .dev-edit{width:auto;height:auto;background:none;color:var(--acc-on);font-size:13px;border-radius:0;padding:0 0 0 4px}
   .card-head .card-title .ic-box{display:none}
   .card-head .card-title{font-size:19px;font-weight:700}
+  /* Wi-Fi sheet: one block per band */
+  .wf-net{margin-top:14px}
+  .wf-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+  .wf-band{font-size:15px;font-weight:600;color:var(--txt)}
+  .wf-hint{font-size:13px;color:var(--dim)}
+
   /* VPN sheet: a switch and the server list */
   .vpn-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
   .vpn-head > div{flex:1;min-width:0}
@@ -3881,12 +3890,15 @@ function clearFldErrs(){
 function saveWifi(){
   clearFldErrs();
   var _b5 = g('wifi5Box');
+  // One password for both networks unless a separate one was asked for.
   if(_b5 && _b5.style.display === 'none'){
-    // Default: a second network for 5 GHz, the same name with "-5G".
-    if(g('ssid_5_suffix') && g('ssid_24_suffix')) g('ssid_5_suffix').value = g('ssid_24_suffix').value.trim() + '-5G';
     if(g('key_5') && g('key_24')) g('key_5').value = g('key_24').value;
-    updateSsid5();
   }
+  // An emptied 5 GHz name falls back to "<name>-5G".
+  if(g('ssid_5_suffix') && !g('ssid_5_suffix').value.trim() && g('ssid_24_suffix')){
+    g('ssid_5_suffix').value = g('ssid_24_suffix').value.trim() + '-5G';
+  }
+  updateSsid5(false);
   var suf24El = g('ssid_24_suffix');
   var suf24 = suf24El ? suf24El.value.trim() : '';
   if(!suf24){ showFldErr('ssid_24_suffix','Название сети не может быть пустым'); return; }
@@ -4048,8 +4060,9 @@ function updateSsid24(){
   var sf=document.getElementById('ssid_24_suffix');
   var hid=document.getElementById('ssid_24');
   if(sf&&hid) hid.value='Titan-'+sf.value;
-  var a5 = document.getElementById('ssid5Auto');
-  if(a5) a5.textContent = 'Сеть 5 ГГц: Titan-' + (sf ? sf.value : '') + '-5G';
+  // The 5 GHz name follows as "<name>-5G" until it is edited by hand.
+  var s5 = document.getElementById('ssid_5_suffix');
+  if(s5 && !_ssid5Manual && sf){ s5.value = sf.value + '-5G'; updateSsid5(false); }
   // Live-валидация
   if(sf&&sf.value){
     if(hasCyrillic(sf.value)){
@@ -4061,7 +4074,9 @@ function updateSsid24(){
     }
   }
 }
-function updateSsid5(){
+var _ssid5Manual = false;
+function updateSsid5(byHand){
+  if(byHand) _ssid5Manual = true;
   var sf=document.getElementById('ssid_5_suffix');
   var hid=document.getElementById('ssid_5');
   if(sf&&hid) hid.value='Titan-'+sf.value;
@@ -4080,10 +4095,13 @@ function initSsidFields(){
   var strip=function(v){return (v||'').replace(/^Titan[-\s]/i,'');};
   var v24=document.getElementById('ssid_24');
   var s24=document.getElementById('ssid_24_suffix');
-  if(v24&&s24){ s24.value=strip(v24.value); updateSsid24(); }
   var v5=document.getElementById('ssid_5');
   var s5=document.getElementById('ssid_5_suffix');
+  if(v24&&s24) s24.value=strip(v24.value);
   if(v5&&s5) s5.value=strip(v5.value);
+  // A 5 GHz name that is not "<2.4 name>-5G" was set by hand: keep it.
+  _ssid5Manual = !!(v24 && v5 && v5.value !== v24.value + '-5G' && v5.value !== v24.value);
+  if(v5 && v24 && v5.value === v24.value && s5){ s5.value = s24.value + '-5G'; updateSsid5(false); }
 }
 
 function updateWanFields(){
@@ -4190,7 +4208,11 @@ function applyStatus(d){
   var newAct = bOn ? 'bypass_disable' : 'bypass_enable';
   var newTxt = bOn ? 'Отключить VPN' : 'Включить VPN';
   var bbtn = g('bypassBtn');
-  if(bbtn){ bbtn.textContent = newTxt; bbtn.setAttribute('onclick', "pact('"+newAct+"')"); }
+  if(bbtn){
+    if(bbtn.classList.contains('tgl')) bbtn.classList.toggle('on', !!bOn);
+    else bbtn.textContent = newTxt;
+    bbtn.setAttribute('onclick', "pact('"+newAct+"')");
+  }
   // Обновляем nav-кнопку и si-bypass onclick в соответствии с текущим состоянием
   var nbtn = g('navBypassBtn');
   if(nbtn){ (nbtn.querySelector('.lbl') || nbtn).textContent = newTxt; nbtn.setAttribute('onclick', "pact('"+newAct+"')"); nbtn.setAttribute('data-act', newAct); }
@@ -4842,8 +4864,7 @@ function wifi5Toggle(force){
   var b = g('wifi5Box'), l = g('wifi5Link'); if(!b) return;
   var on = (typeof force === 'boolean') ? force : (b.style.display === 'none');
   b.style.display = on ? '' : 'none';
-  if(l) l.textContent = on ? 'Название 5 ГГц как у 2,4 ГГц с «-5G»' : 'Своё название и пароль для 5 ГГц';
-  var a5 = g('ssid5Auto'); if(a5) a5.style.display = on ? 'none' : '';
+  if(l) l.textContent = on ? 'Один пароль для обеих сетей' : 'Другой пароль для 5 ГГц';
 }
 
 // ── First run: one screen ────────────────────────────────────
