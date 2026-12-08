@@ -2333,6 +2333,14 @@ elif [ "$YT_DOT" = "warn" ] || [ "$DC_DOT" = "warn" ]; then
   HERO_CLASS="warn"; HERO_TITLE="Настраиваем YouTube и Discord"; HERO_SUB="Это займёт несколько минут"
 fi
 ES_VPN_SHORT="$(he "$(printf '%s' "$PW_CURRENT_LABEL" | sed 's/ (самый быстрый)//')")"
+# The main row and the VPN sheet: on = the server in use, off = said so.
+if [ "$BYPASS_DOT" = "ok" ]; then
+  ES_VPN_ROW="$ES_VPN_SHORT"; VPN_TGL="on"
+  VPN_NOTE="Через VPN идут только заблокированные сайты, всё остальное напрямую."
+else
+  ES_VPN_ROW="Выключен"; VPN_TGL=""
+  VPN_NOTE="VPN выключен: роутер работает как обычный. Заблокированные сайты, YouTube и Discord могут не открываться."
+fi
 
 echo "Content-type: text/html; charset=utf-8"
 echo ""
@@ -3056,6 +3064,28 @@ button.item:active{background:rgba(228,232,237,.05)}
 </div>
 
 <!-- ══ Sheets: Wi-Fi and devices ══ -->
+<div class="sheet" id="vpnSheet" onclick="sheetClose('vpnSheet')">
+  <div class="sheet-box" onclick="event.stopPropagation()">
+    <!-- VPN: on/off and the server; the list is drawn from #pw_node -->
+    <div class="vpn-head">
+      <div>
+        <div class="vpn-title">VPN</div>
+        <div class="vpn-sub">${VPN_NOTE}</div>
+      </div>
+      <button class="tgl ${VPN_TGL}" id="bypassBtn" type="button" aria-label="Включить или выключить VPN" onclick="pact('${BYPASS_ACT}')"><span></span></button>
+    </div>
+    <div id="vpnServers" class="${VPN_TGL}">
+      <div class="fr-sec">Сервер</div>
+      <div class="srv-list" id="srvList"></div>
+      <select id="pw_node" hidden>${PW_OPTIONS}</select>
+      <button class="btn secondary" style="width:100%;margin-top:10px" type="button" onclick="pingNodes()" id="pingBtn">Проверить скорость серверов</button>
+      <div id="ping-status" class="sheet-note" style="text-align:center;min-height:18px;margin-top:6px"></div>
+      <p class="sheet-note">«Авто» сам выбирает самый быстрый сервер и переключается, если сервер перестал отвечать.</p>
+    </div>
+    <p class="sheet-note">Выключать VPN стоит только для проверки, не мешает ли он. Для одного телевизора или приставки удобнее режим «Без VPN» в разделе «Устройства».</p>
+  </div>
+</div>
+
 <div class="sheet" id="wifiSheet" onclick="sheetClose('wifiSheet')">
   <div class="sheet-box" onclick="event.stopPropagation()">
     <!-- Wi-Fi: one network on both bands unless the user splits them -->
@@ -3353,6 +3383,25 @@ button.item:active{background:rgba(228,232,237,.05)}
   .dev-edit{width:auto;height:auto;background:none;color:var(--acc-on);font-size:13px;border-radius:0;padding:0 0 0 4px}
   .card-head .card-title .ic-box{display:none}
   .card-head .card-title{font-size:19px;font-weight:700}
+  /* VPN sheet: a switch and the server list */
+  .vpn-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+  .vpn-head > div{flex:1;min-width:0}
+  .vpn-title{font-size:19px;font-weight:700}
+  .vpn-sub{font-size:14px;color:var(--mut);margin-top:4px;line-height:1.4}
+  .tgl{flex:0 0 51px;width:51px;height:31px;border-radius:16px;border:0;padding:0;background:var(--s3,#d1d1d6);position:relative;cursor:pointer;transition:background .2s}
+  .tgl span{position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s}
+  .tgl.on{background:#34c759}
+  .tgl.on span{left:22px}
+  #vpnServers:not(.on){display:none}
+  .srv-list{background:var(--s2);border-radius:12px;overflow:hidden}
+  .srv-row{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:12px 14px;border:0;background:none;color:var(--txt);font:inherit;font-size:16px;text-align:left;cursor:pointer}
+  .srv-row + .srv-row{border-top:1px solid var(--line)}
+  .srv-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .srv-ping{font-size:14px;color:var(--dim)}
+  .srv-check{width:18px;height:18px;color:#007AFF;visibility:hidden}
+  .srv-row.on .srv-check{visibility:visible}
+  .srv-row.on .srv-name{font-weight:600}
+
   /* Device rows: name and address on the left, rename on the right, mode below */
   .dev-row{gap:10px !important;padding:14px 0 !important}
   .dev-top{display:flex;align-items:flex-start;gap:12px;min-width:0}
@@ -3408,7 +3457,7 @@ button.item:active{background:rgba(228,232,237,.05)}
     <div class="g-label">Сейчас</div>
     <div class="group">
       <button class="g-row" type="button" onclick="helpShow('inet')"><span class="st-dot ${WAN_DOT_CLASS}"></span><span class="g-name">Интернет</span><span class="g-val">${ST_INET}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
-      <button class="g-row" type="button" onclick="helpShow('vpn')"><span class="st-dot ${BYPASS_DOT}"></span><span class="g-name">VPN</span><span class="g-val"><span id="bypass-label-card">${ES_VPN_SHORT}</span></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
+      <button class="g-row" type="button" onclick="sheetOpen('vpnSheet')"><span class="st-dot ${BYPASS_DOT}"></span><span class="g-name">VPN</span><span class="g-val"><span id="bypass-label-card" data-srv="${ES_VPN_SHORT}">${ES_VPN_ROW}</span></span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${YT_DOT}"></span><span class="g-name">YouTube</span><span class="g-val">${YT_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('yt')"><span class="st-dot ${DC_DOT}"></span><span class="g-name">Discord</span><span class="g-val">${DC_TXT}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
       <button class="g-row" type="button" onclick="helpShow('sub')"><span class="st-dot ${SUB_DOT}"></span><span class="g-name">Подписка</span><span class="g-val">${ST_SUB}</span><svg class="ic g-chev"><use href="#i-chev-r"/></svg></button>
@@ -3440,29 +3489,6 @@ button.item:active{background:rgba(228,232,237,.05)}
     </div>
     <div class="adv-body" id="advBody">
       <div class="adv-inner">
-    <div class="acc">
-        <div class="acc-hdr" onclick="accToggle(this)" data-id="srv">
-          <span class="acc-title"><svg class="ic"><use href="#i-shield"/></svg>Сервер VPN</span>
-          <span class="acc-arrow"><svg class="ic"><use href="#i-chev-d"/></svg></span>
-        </div>
-        <div class="acc-body" id="acc-srv" style="display:none">
-          <div class="acc-inner">
-    <!-- VPN server and the on/off switch -->
-    <div class="card">
-      <label>Сейчас: <b style="color:var(--txt)">${ES_PW_CURRENT_LABEL}</b></label>
-      <select id="pw_node">${PW_OPTIONS}</select>
-      <div class="row" style="margin-top:8px">
-        <button class="btn secondary" type="button" onclick="pingNodes()" id="pingBtn" title="Проверить, какие серверы отвечают"><svg class="ic"><use href="#i-gauge"/></svg>Проверить</button>
-        <button class="btn primary" style="flex:1" type="button" onclick="pact('pw_change_node',{pw_node:g('pw_node').value})">Применить</button>
-      </div>
-      <div id="ping-status" style="font-size:11px;color:var(--dim);text-align:center;margin-top:6px;min-height:16px"></div>
-      <div class="card-head" style="margin:12px 0 0">
-        <button class="btn secondary" style="flex:1" id="bypassBtn" type="button" onclick="pact('${BYPASS_ACT}')">${BYPASS_BTN}</button>
-      </div>
-    </div>
-          </div>
-        </div>
-    </div>
     <div class="acc">
         <div class="acc-hdr" onclick="accToggle(this)" data-id="yt">
           <span class="acc-title"><svg class="ic"><use href="#i-bolt"/></svg>YouTube и Discord</span>
@@ -4143,8 +4169,8 @@ function applyStatus(d){
   setSval('sv-bypass', bOn ? 'Включён' : 'Отключён');
   var blc = g('bypass-label-card');
   if(blc){
-    blc.textContent = bOn ? 'Включён' : 'Отключён';
-    blc.className = 'badge ' + (bOn ? 'badge-ok' : 'badge-bad');
+    blc.textContent = bOn ? (blc.getAttribute('data-srv') || 'Включён') : 'Выключен';
+    blc.className = '';
   }
   var bdesc = g('bypass-desc');
   if(bdesc){
@@ -4489,6 +4515,28 @@ function nodeBaseLabel(opt){
   if(b === null){ b = opt.text; opt.setAttribute('data-base', b); }
   return b;
 }
+// Server rows in the VPN sheet, drawn from the hidden #pw_node select.
+function renderSrv(){
+  var sel = g('pw_node'), box = g('srvList');
+  if(!sel || !box) return;
+  var html = '';
+  for(var i = 0; i < sel.options.length; i++){
+    var o = sel.options[i];
+    var ms = _pingCache ? _pingCache[o.value] : undefined;
+    var p = (ms === undefined || ms === -3) ? '' : (ms >= 0 ? ms + ' мс' : 'нет ответа');
+    html += '<button class="srv-row' + (o.selected ? ' on' : '') + '" type="button" data-v="' + escHtml(o.value) + '" onclick="srvPick(this)">'
+      + '<span class="srv-name">' + escHtml(nodeBaseLabel(o)) + '</span>'
+      + '<span class="srv-ping">' + p + '</span>'
+      + '<svg class="ic srv-check"><use href="#i-check"/></svg></button>';
+  }
+  box.innerHTML = html || '<p class="sheet-note">Список серверов появится после загрузки подписки.</p>';
+}
+function srvPick(b){
+  var v = b.getAttribute('data-v'), sel = g('pw_node');
+  if(!v || (sel && sel.value === v)) return;
+  pact('pw_change_node', {pw_node: v});
+}
+
 function nodeSetPing(opt, ms){
   var base = nodeBaseLabel(opt);
   // undefined — узла нет в ответе (например балансер), -3 — не успели
@@ -4510,7 +4558,7 @@ function pingNodes(){
   var status = g('ping-status');
   var sel = g('pw_node');
   if(!sel) return;
-  if(btn){ btn.disabled = true; btn.textContent = '⏳…'; }
+  if(btn){ btn.disabled = true; btn.textContent = 'Проверяем…'; }
   // Проверка идёт через сами узлы и потому небыстрая: на каждый
   // поднимается временный канал. Честно предупреждаем, иначе выглядит
   // как зависшая кнопка.
@@ -4525,13 +4573,14 @@ function pingNodes(){
       for(var i = 0; i < opts.length; i++){
         nodeSetPing(opts[i], data[opts[i].value]);
       }
-      if(btn){ btn.disabled = false; btn.textContent = '🏓 URL Test'; }
-      if(status) status.textContent = 'Выберите сервер с наименьшей задержкой';
+      if(btn){ btn.disabled = false; btn.textContent = 'Проверить скорость серверов'; }
+      renderSrv();
+      if(status) status.textContent = 'Меньше миллисекунд — быстрее';
       setTimeout(function(){ if(status) status.textContent = ''; }, 4000);
     })
     .catch(function(e){
-      if(btn){ btn.disabled = false; btn.textContent = '🏓 URL Test'; }
-      if(status) status.textContent = '❌ Ошибка URL Test';
+      if(btn){ btn.disabled = false; btn.textContent = 'Проверить скорость серверов'; }
+      if(status) status.textContent = 'Не получилось проверить, попробуйте ещё раз';
     });
 }
 
@@ -4756,7 +4805,7 @@ var HELP = {
   stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения.</p>'],
   devices: ['Устройства', '<p>«Как обычно» подходит почти всем. «YouTube и Discord через VPN» нужен там, где обход не помогает: чаще всего это телевизоры Samsung и LG. «Без VPN»: рабочий компьютер, банк, приставка.</p><p>Телефоны часто не сообщают имя, тогда роутер пишет тип устройства, если сумел его узнать. Нажмите «Переименовать», чтобы подписать устройство сами.</p>']
 };
-function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); }
+function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); if(id === 'vpnSheet') renderSrv(); }
 function sheetClose(id){ var e = g(id); if(e) e.classList.remove('on'); _devEditing = false; }
 function helpShow(k){
   var h = HELP[k]; if(!h) return;

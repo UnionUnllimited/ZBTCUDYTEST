@@ -41,6 +41,13 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
 .label .v.big { font-size: 9.5pt; }
 .label .mono { font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace; }
 
+/* Rendered by tools/label.ps1: the label alone at the top left. */
+body.bare { background: #fff; }
+body.bare .screen { margin: 0; padding: 0; max-width: none; }
+body.bare .screen > :not(.preview), body.bare .actions { display: none !important; }
+body.bare .preview { padding: 0; border-radius: 0; display: block; background: #fff; }
+body.bare .preview .label { zoom: 1; outline: 0; }
+
 @media print {
   html, body { background: #fff; width: 58mm; height: 40mm; }
   .screen > :not(.preview), .screen .actions { display: none !important; }
@@ -120,6 +127,19 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
         say('Отправлено на печать. Можно отключать роутер.');
       }, 300);
     }
+  }
+
+  if (/[?&]bare=1/.test(location.search)) document.body.className = 'bare';
+
+  // Data handed over by tools/label.ps1 (#d=<base64 JSON>): no request.
+  var m = /^#d=([A-Za-z0-9+\/=]+)$/.exec(location.hash);
+  if (m) {
+    try {
+      var bin = atob(m[1]), bytes = [];
+      for (var i = 0; i < bin.length; i++) bytes.push('%' + ('0' + bin.charCodeAt(i).toString(16)).slice(-2));
+      show(JSON.parse(decodeURIComponent(bytes.join(''))));
+    } catch (e) { say('Неверные данные наклейки.'); }
+    return;
   }
 
   fetch('/cgi-bin/panel?action=api_label', { credentials: 'same-origin', cache: 'no-store' })
