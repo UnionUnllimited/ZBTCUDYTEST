@@ -91,7 +91,7 @@ SSID_24='Titan-2.4'; SSID_5='Titan-5'
 F_SSID="$(/usr/bin/titan-factory env 2>/dev/null | sed -n 's/^F_SSID=//p')"
 F_KEY="$(/usr/bin/titan-factory env 2>/dev/null | sed -n 's/^F_KEY=//p')"
 if [ -n "$F_SSID" ] && [ -n "$F_KEY" ]; then
-  SSID_24="$F_SSID"; SSID_5="$F_SSID"; WIFI_KEY="$F_KEY"
+  SSID_24="$F_SSID"; SSID_5="$F_SSID-5G"; WIFI_KEY="$F_KEY"
 fi
 uci -q set wireless.default_radio0.ssid="$SSID_24"
 uci -q set wireless.default_radio0.encryption='psk2'

@@ -50,7 +50,7 @@ if /usr/bin/titan-factory env >/dev/null 2>&1; then
   F_SSID="$(/usr/bin/titan-factory env | sed -n 's/^F_SSID=//p')"
   F_KEY="$(/usr/bin/titan-factory env | sed -n 's/^F_KEY=//p')"
   F_PASS="$(/usr/bin/titan-factory env | sed -n 's/^F_PASS=//p')"
-  WIFI_SSID_24="$F_SSID"; WIFI_SSID_5="$F_SSID"; WIFI_KEY="$F_KEY"; PANEL_PASS="$F_PASS"
+  WIFI_SSID_24="$F_SSID"; WIFI_SSID_5="$F_SSID-5G"; WIFI_KEY="$F_KEY"; PANEL_PASS="$F_PASS"
 fi
 
 # ── [1/8] Директории ────────────────────────────────────────────

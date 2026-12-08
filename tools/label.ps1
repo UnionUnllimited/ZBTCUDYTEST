@@ -65,7 +65,7 @@ if ($d.error -eq 'login') {
 	} | Export-Csv $csv -Append -NoTypeInformation -Encoding UTF8
 }
 
-Write-Host "Wi-Fi: $($d.ssid)   пароль: $($d.key)   настройки: admin / $($d.pass)"
+Write-Host "Wi-Fi: $($d.ssid) / $($d.ssid)-5G   пароль: $($d.key)   настройки: admin / $($d.pass)"
 
 # --- 3. render -----------------------------------------------------------
 $browser = @(
@@ -77,7 +77,8 @@ $browser = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $browser) { Fail 'Не найден Chrome или Edge.' }
 
-$json = [pscustomobject]@{ ssid = $d.ssid; key = $d.key; user = 'admin'; pass = $d.pass; mac = $d.mac; ip = $d.ip } | ConvertTo-Json -Compress
+$ssid5 = if ($d.ssid5) { $d.ssid5 } else { "$($d.ssid)-5G" }
+$json = [pscustomobject]@{ ssid = $d.ssid; ssid5 = $ssid5; key = $d.key; user = 'admin'; pass = $d.pass; mac = $d.mac; ip = $d.ip } | ConvertTo-Json -Compress
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
 $png = Join-Path $env:TEMP 'titan-label.png'
 Remove-Item $png -ErrorAction SilentlyContinue

@@ -2278,7 +2278,11 @@ ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
 ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
 ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
 WIFI5_SEPARATE="0"
-{ [ "$CUR_5_SSID" != "$CUR_24_SSID" ] || [ "$CUR_5_KEY" != "$CUR_24_KEY" ]; } && WIFI5_SEPARATE="1"
+# Custom 5 GHz settings: anything but the default pair (the 2.4 GHz name
+# with "-5G", the same password). Older routers with one shared name are
+# moved to the pair on their next save.
+{ [ "$CUR_5_SSID" != "$CUR_24_SSID-5G" ] && [ "$CUR_5_SSID" != "$CUR_24_SSID" ]; } && WIFI5_SEPARATE="1"
+[ "$CUR_5_KEY" != "$CUR_24_KEY" ] && WIFI5_SEPARATE="1"
 # What the watchdog found (/usr/bin/titan watch, every 2 minutes): the
 # cable may be fine while the provider passes nothing, or the VPN nodes
 # may all be silent. The page must not say "all good" then.
@@ -3022,8 +3026,9 @@ button.item:active{background:rgba(228,232,237,.05)}
         <label>Название сети (латиницей)</label>
         <div class="ssid-row">
           <span class="ssid-pfx">Titan-</span>
-          <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" style="border-radius:0 8px 8px 0;flex:1;margin:0">
+          <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" maxlength="25" style="border-radius:0 8px 8px 0;flex:1;margin:0">
         </div>
+        <p class="sheet-note">Будет две сети с одним паролем: Titan-<span class="wiz5">${ES_24_SUFFIX}</span> на 2,4 ГГц и Titan-<span class="wiz5">${ES_24_SUFFIX}</span>-5G на 5 ГГц.</p>
       </div>
       <div class="wiz-field">
         <label>Пароль Wi-Fi (не короче 8 символов)</label>
@@ -3093,19 +3098,20 @@ button.item:active{background:rgba(228,232,237,.05)}
       <div class="card-head">
         <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-wifi"/></svg></span>Wi-Fi</div>
       </div>
-      <p class="sheet-note">Одна сеть на 2,4 и 5 ГГц. После сохранения подключите устройства заново.</p>
-      <label>Название сети</label>
+      <p class="sheet-note">Две сети с общим паролем: 2,4 ГГц бьёт дальше и подходит телевизорам и умным устройствам, 5 ГГц быстрее для телефонов и ноутбуков. После сохранения подключите устройства заново.</p>
+      <label>Название сети 2,4 ГГц</label>
       <div class="ssid-row">
         <span class="ssid-pfx">Titan-</span>
         <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" oninput="updateSsid24()">
         <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
       </div>
+      <p class="sheet-note" id="ssid5Auto"></p>
       <label>Пароль (не короче 8 символов)</label>
       <div class="pw-wrap">
         <input id="key_24" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов">
         <button class="pw-eye" type="button" onclick="togglePw('key_24')"><svg class="ic"><use href="#i-eye"/></svg></button>
       </div>
-      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Отдельная сеть для 5 ГГц</button>
+      <button class="link-btn" type="button" id="wifi5Link" onclick="wifi5Toggle()">Своё название и пароль для 5 ГГц</button>
       <div id="wifi5Box" style="display:none">
         <label>Название сети 5 ГГц</label>
         <div class="ssid-row">
@@ -3876,7 +3882,8 @@ function saveWifi(){
   clearFldErrs();
   var _b5 = g('wifi5Box');
   if(_b5 && _b5.style.display === 'none'){
-    if(g('ssid_5_suffix') && g('ssid_24_suffix')) g('ssid_5_suffix').value = g('ssid_24_suffix').value;
+    // Default: a second network for 5 GHz, the same name with "-5G".
+    if(g('ssid_5_suffix') && g('ssid_24_suffix')) g('ssid_5_suffix').value = g('ssid_24_suffix').value.trim() + '-5G';
     if(g('key_5') && g('key_24')) g('key_5').value = g('key_24').value;
     updateSsid5();
   }
@@ -3885,7 +3892,7 @@ function saveWifi(){
   if(!suf24){ showFldErr('ssid_24_suffix','Название сети не может быть пустым'); return; }
   if(hasCyrillic(suf24)){ showFldErr('ssid_24_suffix','Кириллица не поддерживается в названии Wi-Fi. Используйте латинские буквы (A–Z), цифры и символы'); return; }
   if(!isAscii(suf24)){ showFldErr('ssid_24_suffix','Только латиница, цифры и символы (!, _, -, и т.д.). Кириллица и спецсимволы запрещены'); return; }
-  if(suf24.length > 28){ showFldErr('ssid_24_suffix','Максимум 28 символов (+ "Titan-" = 32 итого)'); return; }
+  if(suf24.length > 25){ showFldErr('ssid_24_suffix','Максимум 25 символов: вместе с «Titan-» и «-5G» название не длиннее 32'); return; }
   var k24 = g('key_24') ? g('key_24').value : '';
   if(k24 && k24.length < 8){ showFldErr('key_24','Пароль: минимум 8 символов'); return; }
   if(k24 && hasCyrillic(k24)){ showFldErr('key_24','Пароль: кириллица не поддерживается, используйте латиницу'); return; }
@@ -4041,6 +4048,8 @@ function updateSsid24(){
   var sf=document.getElementById('ssid_24_suffix');
   var hid=document.getElementById('ssid_24');
   if(sf&&hid) hid.value='Titan-'+sf.value;
+  var a5 = document.getElementById('ssid5Auto');
+  if(a5) a5.textContent = 'Сеть 5 ГГц: Titan-' + (sf ? sf.value : '') + '-5G';
   // Live-валидация
   if(sf&&sf.value){
     if(hasCyrillic(sf.value)){
@@ -4071,7 +4080,7 @@ function initSsidFields(){
   var strip=function(v){return (v||'').replace(/^Titan[-\s]/i,'');};
   var v24=document.getElementById('ssid_24');
   var s24=document.getElementById('ssid_24_suffix');
-  if(v24&&s24) s24.value=strip(v24.value);
+  if(v24&&s24){ s24.value=strip(v24.value); updateSsid24(); }
   var v5=document.getElementById('ssid_5');
   var s5=document.getElementById('ssid_5_suffix');
   if(v5&&s5) s5.value=strip(v5.value);
@@ -4795,7 +4804,7 @@ var HELP = {
   server: ['Сервер VPN', '<p>«Авто» сам выбирает самый быстрый сервер и меняет его, если тот перестал отвечать. Страну вручную стоит выбирать, только если сайту нужна определённая страна.</p><p>«Проверить» показывает, какие серверы отвечают и как быстро. «Отключить VPN» выключает его для всей сети.</p>'],
   yt: ['YouTube и Discord', '<p>Провайдеры замедляют YouTube и Discord. Роутер подбирает способ обойти замедление и пускает их напрямую, без VPN.</p><p>Если способ перестал работать, сервис через несколько минут сам уходит в VPN, а роутер ищет новый. «Найти обход заново» запускает поиск сразу, он идёт до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
   sub: ['Подписка', '<p>Подписка нужна для VPN, YouTube и Discord. Обычный интернет работает и без неё.</p><p>Продлить её можно в Telegram-боте. После оплаты роутер включится сам в течение нескольких минут.</p><p><a class="btn primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Открыть бота</a></p>'],
-  wifi: ['Wi-Fi', '<p>Одна сеть работает на 2,4 и 5 ГГц, устройство само выбирает частоту. Название пишется латиницей.</p><p>После сохранения Wi-Fi перезапустится, устройства нужно будет подключить заново. Отдельная сеть для 5 ГГц нужна, только если старое устройство не подключается.</p>'],
+  wifi: ['Wi-Fi', '<p>Роутер раздаёт две сети с общим паролем. 2,4 ГГц (без приписки) бьёт дальше и подходит телевизорам, приставкам и умным устройствам. 5 ГГц (с припиской -5G) быстрее, к ней удобно подключать телефоны и ноутбуки.</p><p>Название пишется латиницей. После сохранения Wi-Fi перезапустится, устройства нужно будет подключить заново.</p>'],
   panel: ['Пароль от этой страницы', '<p>Защищает настройки роутера. Логин остаётся admin.</p><p>Если забудете пароль, держите кнопку Reset на роутере дольше 3 секунд: настройки вернутся к заводским, логин и пароль станут такими, как на наклейке снизу роутера (на старых роутерах без наклейки: admin / admin).</p>'],
   vpnoff: ['Выключить VPN', '<p>VPN выключится для всей сети: заблокированные сайты перестанут открываться, YouTube и Discord останутся без обхода. Включить обратно можно этой же кнопкой.</p>'],
   wan: ['Подключение к провайдеру', '<p>Почти всегда подходит DHCP. PPPoE, L2TP или PPTP выбирают, если в договоре указаны логин и пароль, статический IP: если провайдер выдал постоянный адрес.</p>'],
@@ -4833,7 +4842,8 @@ function wifi5Toggle(force){
   var b = g('wifi5Box'), l = g('wifi5Link'); if(!b) return;
   var on = (typeof force === 'boolean') ? force : (b.style.display === 'none');
   b.style.display = on ? '' : 'none';
-  if(l) l.textContent = on ? 'Одна сеть на обе частоты' : 'Отдельная сеть для 5 ГГц';
+  if(l) l.textContent = on ? 'Название 5 ГГц как у 2,4 ГГц с «-5G»' : 'Своё название и пароль для 5 ГГц';
+  var a5 = g('ssid5Auto'); if(a5) a5.style.display = on ? 'none' : '';
 }
 
 // ── First run: one screen ────────────────────────────────────
@@ -4842,6 +4852,11 @@ function frPppToggle(){
   var b = g('wizWanPPP'); if(!b) return;
   b.style.display = (b.style.display === 'none') ? 'flex' : 'none';
 }
+document.addEventListener('input', function(ev){
+  if(!ev.target || ev.target.id !== 'wizSsid') return;
+  var els = document.querySelectorAll('.wiz5');
+  for(var i = 0; i < els.length; i++) els[i].textContent = ev.target.value;
+});
 function frErr(t){ var e = g('frErr'); if(e){ e.textContent = t; e.style.display = t ? 'block' : 'none'; } }
 function frSave(){
   var name = (g('wizSsid').value || '').trim();
@@ -4854,7 +4869,7 @@ function frSave(){
   // With a label the panel password may stay as printed: empty keeps it.
   var passOptional = (ATL_FACTORY === '1' && pass === '');
   if(!passOptional && (pass.length < 8 || !isAsciiNoSpace(pass))){ frErr('Пароль от страницы: не короче 8 символов, латиницей, без пробелов.'); return; }
-  var f = {action:'setup_wizard', ssid_24:'Titan-'+name, key_24:key, ssid_5:'Titan-'+name, key_5:key, new_user:ATL_CUR_LOGIN, new_pass:pass};
+  var f = {action:'setup_wizard', ssid_24:'Titan-'+name, key_24:key, ssid_5:'Titan-'+name+'-5G', key_5:key, new_user:ATL_CUR_LOGIN, new_pass:pass};
   var ppp = g('wizWanPPP');
   if(ppp && ppp.style.display !== 'none'){
     var u = (g('wizPppUser').value || '').trim(), pp = g('wizPppPass').value || '';

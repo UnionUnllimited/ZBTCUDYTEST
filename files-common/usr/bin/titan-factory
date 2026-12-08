@@ -1,6 +1,8 @@
 #!/bin/sh
 # Per-router credentials that go on the label: the Wi-Fi name and
-# password and the panel password.
+# password and the panel password. Two networks: 2.4 GHz under the name
+# itself, 5 GHz under the name with "-5G" (old TVs and smart plugs see
+# only 2.4, phones are faster on 5), one password for both.
 #
 # Created once, on the first boot of a fresh flash (uci-defaults), and
 # never again: the file survives sysupgrade (lib/upgrade/keep.d) and the
@@ -67,8 +69,8 @@ json)
 	valid || exit 1
 	mac="$(cat /sys/class/net/br-lan/address 2>/dev/null | tr 'a-f' 'A-F')"
 	ip="$(uci -q get network.lan.ipaddr 2>/dev/null)"
-	printf '{"ssid":"%s","key":"%s","user":"admin","pass":"%s","mac":"%s","ip":"%s","printed":%s}\n' \
-		"$(get F_SSID)" "$(get F_KEY)" "$(get F_PASS)" "$mac" "${ip:-192.168.14.1}" \
+	printf '{"ssid":"%s","ssid5":"%s-5G","key":"%s","user":"admin","pass":"%s","mac":"%s","ip":"%s","printed":%s}\n' \
+		"$(get F_SSID)" "$(get F_SSID)" "$(get F_KEY)" "$(get F_PASS)" "$mac" "${ip:-192.168.14.1}" \
 		"$([ "$(get F_PRINTED)" = 1 ] && echo true || echo false)" ;;
 printed)
 	valid || exit 1
