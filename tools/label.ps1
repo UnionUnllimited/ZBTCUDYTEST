@@ -84,10 +84,18 @@ Remove-Item $png -ErrorAction SilentlyContinue
 $page = 'file:///' + ((Join-Path $here 'label.html') -replace '\\', '/') + '?bare=1#d=' + $b64
 $bprof = Join-Path $env:TEMP 'titan-label-browser'
 
-# 58 x 40 mm is 219 x 151 CSS px; 203/96 scales it to the printer's dots.
+# 58 x 40 mm is 219 x 151 CSS px; dpi/96 scales it to the printer's dots.
+Add-Type -AssemblyName System.Drawing
+$ps0 = New-Object System.Drawing.Printing.PrinterSettings
+$ps0.PrinterName = $Printer
+if (-not $ps0.IsValid) { Fail "Принтер '$Printer' не найден." }
+$mg = $ps0.CreateMeasurementGraphics()
+$dpi = $mg.DpiX
+$mg.Dispose()
+$scale = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.####}', $dpi / 96)
 $bargs = @(
 	'--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-	"--user-data-dir=$bprof", '--force-device-scale-factor=2.1146',
+	"--user-data-dir=$bprof", "--force-device-scale-factor=$scale",
 	'--window-size=219,151', '--virtual-time-budget=4000',
 	"--screenshot=$png", $page
 )
@@ -107,11 +115,22 @@ try {
 	$doc.DefaultPageSettings.Landscape = $false
 	$doc.DocumentName = "Titan label $($d.ssid)"
 	$doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+	# Thermal printers print dots, not greys: the anti-aliased edges of the
+	# rendering are cut to pure black or white (threshold) instead of being
+	# dithered by the driver, and the picture goes 1:1 onto the printer's
+	# dots (203 dpi), so nothing gets resampled.
+	$attr = New-Object System.Drawing.Imaging.ImageAttributes
+	$attr.SetThreshold(0.6)
 	$doc.add_PrintPage({
 		param($sender, $e)
-		$e.Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-		$e.Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-		$e.Graphics.DrawImage($img, 0, 0, 228.3, 157.5)
+		$gr = $e.Graphics
+		$gr.PageUnit = [System.Drawing.GraphicsUnit]::Pixel
+		$gr.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+		$gr.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+		$w = [int][Math]::Round(58 / 25.4 * $gr.DpiX)
+		$h = [int][Math]::Round(40 / 25.4 * $gr.DpiY)
+		$rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+		$gr.DrawImage($img, $rect, 0, 0, $img.Width, $img.Height, [System.Drawing.GraphicsUnit]::Pixel, $attr)
 		$e.HasMorePages = $false
 	})
 	$doc.Print()
