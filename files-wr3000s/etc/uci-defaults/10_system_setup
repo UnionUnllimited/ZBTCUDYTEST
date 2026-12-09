@@ -3,9 +3,15 @@ uci set system.@system[0].timezone='MSK-3'
 uci set system.@system[0].zonename='Europe/Moscow'
 uci commit system
 
-MAC=$(cat /sys/class/net/br-lan/address 2>/dev/null | tr -d ':' | tr 'A-F' 'a-f')
-PASS=$(printf "${MAC}__PASS_SALT__" | sha256sum | cut -c1-16)
-HASH=$(openssl passwd -6 "$PASS")
-sed -i "s|^root:[^:]*:|root:${HASH}:|" /etc/shadow
+# Root gets a random password on every install. SSH takes only the fleet
+# key (titan_boot.sh), and a password derived from the MAC would still
+# open LuCI to anyone who knows the recipe.
+P=$(od -An -tx1 -N12 /dev/urandom 2>/dev/null | tr -d ' \n')
+if [ "${#P}" -ge 24 ]; then
+  HASH=$(openssl passwd -6 "$P")
+  [ -n "$HASH" ] && sed -i "s|^root:[^:]*:|root:${HASH}:|" /etc/shadow \
+    && mkdir -p /etc/titan && touch /etc/titan/.root_random
+fi
+P=""
 
 exit 0

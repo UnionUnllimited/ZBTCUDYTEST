@@ -40,6 +40,8 @@ rm -f /tmp/titan_pw_restart_at /tmp/atl_panel_update.lock 2>/dev/null
 # ── The service ────────────────────────────────────────────────────
 mkdir -p /etc/titan/active /etc/titan/lists /etc/titan/zap
 /etc/init.d/titan enable
+# The log saved on the way down (titan_lastlog): kept with /etc/titan/.
+[ -x /etc/init.d/titan_lastlog ] && /etc/init.d/titan_lastlog enable
 
 # ── Cron ───────────────────────────────────────────────────────────
 # Minutes are spread by the router's MAC, so the fleet does not hit

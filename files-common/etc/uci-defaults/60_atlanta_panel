@@ -38,6 +38,29 @@ WIFI_KEY="11111118"
 MARKER="/etc/titan_installed"
 if [ -f "$MARKER" ]; then FRESH=0; else FRESH=1; fi
 
+# The marker alone is not enough. A router installed by an older build,
+# or one whose /etc/sysupgrade.conf lost the line, comes back from an
+# update without it, and FRESH=1 would give it new Wi-Fi and a new panel
+# password: the client's devices drop off, and there is no label to read
+# the new ones from. So any trace of a router that has already run counts
+# as "installed"; a clean flash has none of these yet.
+#   ota_url   the image ships it empty, the first boot fills it in
+#   pass      the image ships admin, a client or a label changed it
+#   passwall  a Titan 1 router: the image has no such config at all
+#   dropbear  host keys are made on the first start, after this script
+if [ "$FRESH" = 1 ]; then
+  _why=""
+  [ -n "$(uci -q get atl_panel.main.ota_url 2>/dev/null || true)" ] && _why="$_why ota_url"
+  _p="$(uci -q get atl_panel.main.pass 2>/dev/null || true)"
+  [ -n "$_p" ] && [ "$_p" != admin ] && _why="$_why pass"
+  [ -s /etc/config/passwall ] && _why="$_why passwall"
+  ls /etc/dropbear/dropbear_*_host_key >/dev/null 2>&1 && _why="$_why dropbear"
+  if [ -n "$_why" ]; then
+    FRESH=0
+    logger -t titan_setup "no install marker, but the router has run before:$_why; settings kept"
+  fi
+fi
+
 # Per-router credentials for the label (/usr/bin/titan-factory): a fresh
 # flash gets its own Wi-Fi name, Wi-Fi password and panel password. An
 # update keeps the file, and the customer's own settings stay untouched
@@ -375,6 +398,16 @@ fi
 /etc/init.d/cron restart >/dev/null 2>&1 || true
 ok "Cron: watchdog'и разведены по минутам, ловушка нагрузки включена"
 
+
+# ── First-run wizard on an update ────────────────────────────
+# Routers sold before the wizard have no setup_done. Without it the panel
+# would greet a client who has used the router for months with "first
+# setup", the label's passwords and all. An updated router is set up.
+if [ "$FRESH" = 0 ] && [ -z "$(uci -q get atl_panel.main.setup_done 2>/dev/null || true)" ]; then
+  uci -q set atl_panel.main.setup_done='1'
+  uci -q commit atl_panel
+  ok "Мастер первой настройки не нужен: роутер уже работал"
+fi
 
 # ── Маркер установки ─────────────────────────────────────────
 # Следующий запуск по нему поймёт, что роутер уже настроен.

@@ -13,6 +13,15 @@
 
 WIFI_CHANGED=0
 
+# Channels are moved on a clean flash only. On an update the client's
+# devices already live on the current channel, and some of them (laptops
+# and TVs made for Europe) do not see 149 at all: the 5 GHz network would
+# simply vanish for them. Same signs of a router that has run before as
+# in 60_atlanta_panel.
+NEW_ROUTER=1
+[ -f /etc/titan_installed ] && NEW_ROUTER=0
+ls /etc/dropbear/dropbear_*_host_key >/dev/null 2>&1 && NEW_ROUTER=0
+
 for _dev in $(uci -q show wireless 2>/dev/null | grep "=wifi-device" | cut -d. -f2 | cut -d= -f1); do
 	# Код страны выставляем всегда, если его нет. Если клиент задал
 	# свой — не трогаем.
@@ -27,6 +36,7 @@ for _dev in $(uci -q show wireless 2>/dev/null | grep "=wifi-device" | cut -d. -
 	# Канал меняем ТОЛЬКО если он остался заводским. Одинаковый канал
 	# на всём парке означает, что два наших роутера в соседних
 	# квартирах гарантированно мешают друг другу.
+	[ "$NEW_ROUTER" = 1 ] || continue
 	case "$_band:$_chan" in
 	2g:1)
 		# ACS выберет из 1/6/11 по эфиру.

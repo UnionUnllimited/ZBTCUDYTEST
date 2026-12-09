@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# Keep the system log over a reboot. The log lives in RAM, and the weekly
+# reboot (Sunday 4:00) used to wipe it: a client's "it did not work
+# yesterday" left nothing to look at. On the way down the tail of the log
+# goes to flash, one small file, rewritten once per reboot.
+#
+# Only a clean reboot is caught: a power cut gives no time to save.
+
+START=99
+STOP=01
+
+SAVED=/etc/titan/lastboot.log
+
+start() {
+	return 0
+}
+
+stop() {
+	mkdir -p /etc/titan
+	{
+		echo "== saved $(date '+%d.%m.%Y %H:%M'), uptime $(cut -d. -f1 /proc/uptime)s, build $(cat /etc/titan_version 2>/dev/null)"
+		logread 2>/dev/null | tail -n 300
+		echo "== titan.log"
+		tail -n 60 /tmp/titan/titan.log 2>/dev/null
+	} > "$SAVED.new" 2>/dev/null && mv "$SAVED.new" "$SAVED"
+	sync
+}
