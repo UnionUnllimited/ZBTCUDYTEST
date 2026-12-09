@@ -2244,7 +2244,7 @@ OTA_CODE="$(awk '{print $1}' "$OTA_STATUS" 2>/dev/null || true)"
 OTA_AT="$(awk '{print $2}' "$OTA_STATUS" 2>/dev/null | tr -dc '0-9' || true)"
 if ota_ready; then
   OTA_DIS=""
-  OTA_HINT="ℹ️ Роутер проверяет обновления сам каждую ночь и ставит их по очереди, партиями. Эти кнопки делают то же самое сразу, без ожидания очереди."
+  OTA_HINT="Роутер проверяет обновления сам каждую ночь и ставит их по очереди, партиями. Эти кнопки делают то же самое сразу, без ожидания очереди."
 else
   OTA_DIS="disabled"
   OTA_HINT="⚠️ Адрес обновления не задан, кнопки не сработают. Обратитесь в поддержку."
@@ -3786,7 +3786,6 @@ ${SUPPORT_BAR}
                 <span class="ir-label">Гостевая сеть</span>
                 <span id="guest-label-card" class="badge badge-${GUEST_DOT}">${GUEST_LABEL}</span>
               </div>
-              <div class="info-hint">Отдельная сеть для гостей и детей: интернет без VPN, к вашим устройствам доступа нет.</div>
               <label>Название сети</label>
               <input id="ssid_guest" value="${ES_GUEST_SSID}" placeholder="Titan-Guest">
               <label>Пароль (не короче 8 символов, пусто: без пароля)</label>
