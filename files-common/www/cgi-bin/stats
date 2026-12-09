@@ -48,5 +48,12 @@ ota_status=$(awk '{print $1}' /etc/titan_ota_status 2>/dev/null)
 [ -n "$ota_status" ] && ota_status="\"$ota_status\"" || ota_status=null
 ota_at=$(awk '{print $2}' /etc/titan_ota_status 2>/dev/null | tr -dc '0-9')
 [ -n "$ota_at" ] || ota_at=null
-printf '{"mac":"%s","board":"%s","fw":"%s","uptime_sec":%s,"load":%s,"cpu_pct":%s,"ram":{"total_kb":%s,"used_kb":%s,"pct":%s},"temp_c":%s,"network":{"wan_ip":"%s","vpn_ip":"%s","rx_bytes":%s,"tx_bytes":%s},"clients":{"wifi":%s,"dhcp":%s},"vpn_active":%s,"bypass_on":%s,"frpc_running":%s,"titan_build":%s,"titan_update_status":%s,"titan_update_at":%s,"ts":%s}\n' "$mac" "$board" "$fw" "$uptime_sec" "$load" "$cpu_pct" "$mem_total" "$mem_used" "$ram_pct" "$temp" "$wan_ip" "$vpn_ip" "$rx_bytes" "$tx_bytes" "$wifi_clients" "$dhcp_clients" "$vpn_running" "$bypass_on" "$frpc_running" "$titan_build" "$ota_status" "$ota_at" "$(date +%s)"
+# What the router itself sees, for the fleet list: its subscription,
+# whether the VPN servers answer, whether the provider lets it out.
+t_status=$(/usr/bin/titan status 2>/dev/null | head -n 1); [ -n "$t_status" ] || t_status=null
+t_alive=$(/usr/bin/titan nodes 2>/dev/null | grep -o '"alive":true' | wc -l | tr -dc '0-9'); [ -n "$t_alive" ] || t_alive=0
+t_dead=false; [ -f /tmp/titan/all_dead ] && t_dead=true
+t_wan=false; [ -f /tmp/titan/wan_down ] && t_wan=true
+t_sub=false; [ -n "$(uci -q get titan.main.sub_url 2>/dev/null)" ] && t_sub=true
+printf '{"mac":"%s","board":"%s","fw":"%s","uptime_sec":%s,"load":%s,"cpu_pct":%s,"ram":{"total_kb":%s,"used_kb":%s,"pct":%s},"temp_c":%s,"network":{"wan_ip":"%s","vpn_ip":"%s","rx_bytes":%s,"tx_bytes":%s},"clients":{"wifi":%s,"dhcp":%s},"vpn_active":%s,"bypass_on":%s,"frpc_running":%s,"titan_build":%s,"titan_update_status":%s,"titan_update_at":%s,"titan":{"status":%s,"alive":%s,"all_dead":%s,"wan_down":%s,"has_sub":%s},"ts":%s}\n' "$mac" "$board" "$fw" "$uptime_sec" "$load" "$cpu_pct" "$mem_total" "$mem_used" "$ram_pct" "$temp" "$wan_ip" "$vpn_ip" "$rx_bytes" "$tx_bytes" "$wifi_clients" "$dhcp_clients" "$vpn_running" "$bypass_on" "$frpc_running" "$titan_build" "$ota_status" "$ota_at" "$t_status" "$t_alive" "$t_dead" "$t_wan" "$t_sub" "$(date +%s)"
 
