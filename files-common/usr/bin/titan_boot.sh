@@ -32,16 +32,38 @@ if [ -z "$MAC" ]; then
     exit 0
 fi
 
-# ── Пароль root по MAC ───────────────────────────────────────────
-# Сбой openssl не должен мешать настройке FRP: иначе роутер молча
-# останется без удалённого доступа, и заметить это будет нечем.
-PASS=$(printf '%s__ROOT_SALT__' "$MAC" | sha256sum | cut -c1-16)
-HASH=$(openssl passwd -6 "$PASS" 2>/dev/null)
-if [ -n "$HASH" ]; then
-    sed -i "s|^root:[^:]*:|root:${HASH}:|" /etc/shadow
-    echo "$PASS" > /tmp/root_pass.txt
+# ── SSH: the fleet key only ──────────────────────────────────────
+# The root password used to be derived from the MAC with a salt kept in
+# this public repository, and the tunnel let anyone reach port 22: anyone
+# could log in as root. Now the support key is the only way in: password
+# logins are off and the root password is random (that closes LuCI too).
+KEY="$(cat /usr/share/titan/support.pub 2>/dev/null)"
+if [ -n "$KEY" ]; then
+    mkdir -p /etc/dropbear
+    touch /etc/dropbear/authorized_keys
+    chmod 600 /etc/dropbear/authorized_keys
+    grep -qF "$KEY" /etc/dropbear/authorized_keys || echo "$KEY" >> /etc/dropbear/authorized_keys
+    if [ ! -f /etc/titan/.root_random ]; then
+        P=$(od -An -tx1 -N12 /dev/urandom 2>/dev/null | tr -d ' \n')
+        if [ "${#P}" -ge 24 ] && printf '%s\n%s\n' "$P" "$P" | passwd root >/dev/null 2>&1; then
+            mkdir -p /etc/titan && touch /etc/titan/.root_random
+        else
+            logger -t "$LOG_TAG" "не удалось задать случайный пароль root"
+        fi
+        P=""
+    fi
+    CHANGED=0
+    for S in $(uci -q show dropbear | sed -n 's/^\(dropbear\.[^.=]*\)=dropbear$/\1/p'); do
+        [ "$(uci -q get "$S.PasswordAuth")" = off ] || { uci set "$S.PasswordAuth=off"; CHANGED=1; }
+        [ "$(uci -q get "$S.RootPasswordAuth")" = off ] || { uci set "$S.RootPasswordAuth=off"; CHANGED=1; }
+    done
+    if [ "$CHANGED" = 1 ]; then
+        uci commit dropbear
+        /etc/init.d/dropbear restart
+    fi
+    rm -f /tmp/root_pass.txt
 else
-    logger -t "$LOG_TAG" "openssl не отработал — пароль root не обновлён"
+    logger -t "$LOG_TAG" "нет ключа поддержки — вход по паролю оставлен"
 fi
 
 # ── FRP ──────────────────────────────────────────────────────────

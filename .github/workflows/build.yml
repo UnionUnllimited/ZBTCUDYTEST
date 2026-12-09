@@ -161,7 +161,6 @@ jobs:
       - name: Inject secrets
         env:
           PASSWALL_SUB_URL: ${{ secrets.PASSWALL_SUB_URL }}
-          ROOT_SALT: ${{ secrets.ROOT_SALT }}
           FRP_TOKEN: ${{ secrets.FRP_TOKEN }}
           FRP_SK: ${{ secrets.FRP_SK }}
         run: |
@@ -170,10 +169,8 @@ jobs:
             sed -i "s|__TITAN_SUB_URL__|${PASSWALL_SUB_URL}|g" files/etc/config/titan
             echo "subscription URL injected"
           fi
-          # Root password salt. Without the secret the old public salt
-          # stays, so support tooling keeps working until it is switched.
-          sed -i "s|__ROOT_SALT__|${ROOT_SALT:-tests}|g" files/usr/bin/titan_boot.sh
-          [ -n "$ROOT_SALT" ] && echo "root salt from secret" || echo "WARNING: ROOT_SALT not set, public salt in use"
+          # No root password salt any more: SSH takes only the fleet key
+          # (usr/share/titan/support.pub), the root password is random.
           # FRP credentials: replaced only when the secrets exist, after
           # the frp server has been switched to them.
           if [ -n "$FRP_TOKEN" ]; then
