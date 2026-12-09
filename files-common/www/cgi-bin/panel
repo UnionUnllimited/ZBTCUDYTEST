@@ -3291,6 +3291,15 @@ button.item:active{background:rgba(228,232,237,.05)}
   .acc-body{overflow:hidden}
   .acc-inner{padding:14px 16px}
   .acc-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  /* Diagnostics: equal tiles in rows instead of centred pills */
+  #acc-diag .status-bar{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0 0 10px}
+  #acc-diag .si{border-radius:12px !important}
+  #acc-diag .si-left{padding:10px 12px;width:100%;min-width:0}
+  #acc-diag .sval{overflow:hidden;text-overflow:ellipsis}
+  #acc-diag #refreshBtn{grid-column:1/-1;justify-content:center;padding:10px !important;border-radius:12px !important;font-size:12px !important}
+  .diag-conn{margin:0 !important;padding:12px 14px !important;border-radius:12px}
+  .diag-conn-t{font-size:11.5px;font-weight:600;color:var(--dim);margin-bottom:10px;text-transform:uppercase;letter-spacing:.07em}
+  .diag-conn-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 16px}
   @media(max-width:860px){.acc-grid{grid-template-columns:1fr}}
   [data-theme="light"] .acc-hdr:hover{background:rgba(14,17,22,.04)}
   [data-theme="light"] .acc-hdr.open{border-bottom-color:rgba(14,17,22,.08)}
@@ -3581,9 +3590,9 @@ button.item:active{background:rgba(228,232,237,.05)}
           <div class="acc-inner">
     <div class="card">
             
-            <div class="info-row">
-              <span class="ir-label">Тип подключения</span>
-              <span class="ir-value"><span class="badge badge-ok">${ES_WAN}</span></span>
+            <div class="info-row" style="border-bottom:0">
+              <span class="ir-label">IP-адрес от провайдера</span>
+              <span class="ir-value" id="dbg-ip" style="font-family:monospace">${ES_SYS_WAN_IP}</span>
             </div>
 
             <div class="warn-box" id="wan-warn"></div>
@@ -3642,11 +3651,6 @@ button.item:active{background:rgba(228,232,237,.05)}
               <button class="btn primary" style="flex:1" type="button" onclick="submitWan()"><svg class="ic"><use href="#i-check"/></svg>Сохранить</button>
               <button class="btn danger" type="button" onclick="pact('reboot')" title="Перезагрузить роутер"><svg class="ic"><use href="#i-power"/></svg>Перезагрузить роутер</button>
             </div>
-            <div class="debug-section" style="margin-top:8px">
-            <div class="debug-body" id="dbgBody" style="border:none;background:none;padding:0">
-              <div class="drow"><span class="drow-k">IP-адрес</span><span class="drow-v" id="dbg-ip">${ES_SYS_WAN_IP}</span></div>
-            </div>
-            </div><!-- /debug-section -->
           </div>
           </div>
         </div>
@@ -3844,14 +3848,14 @@ button.item:active{background:rgba(228,232,237,.05)}
       <button id="refreshBtn" type="button" title="Обновить статус сервисов"
         onclick="pollStatusManual()"
         style="background:var(--s1);border:1px solid var(--b1);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:11px;color:var(--dim);font-weight:600;display:flex;align-items:center;gap:4px;white-space:nowrap;transition:border-color .15s,color .15s">
-        <span id="refresh-icon" style="display:inline-block;transition:transform .4s">R</span>
+        <svg class="ic" id="refresh-icon" style="transition:transform .4s"><use href="#i-refresh"/></svg>
         <span id="refresh-time">Обновить</span>
       </button>
     </div>
     <!-- Диагностика соединения в расширенных -->
-    <div class="debug-section" style="margin:0 0 8px;background:var(--s2);border:1px solid var(--b1);border-radius:var(--rx);padding:10px 14px">
-      <div style="font-size:11.5px;font-weight:600;color:var(--dim);margin-bottom:8px;text-transform:uppercase;letter-spacing:.07em"><svg class="ic"><use href="#i-info"/></svg>Диагностика соединения</div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px 16px">
+    <div class="debug-section diag-conn">
+      <div class="diag-conn-t">Подключение к провайдеру</div>
+      <div class="diag-conn-g">
         <span style="font-size:12px;color:var(--mut)">Интерфейс: <b style="color:var(--txt)" id="adv-dbg-if">${ES_WANIF}</b></span>
         <span style="font-size:12px;color:var(--mut)">Устройство: <b style="color:var(--txt)" id="adv-dbg-l3">${ES_SYS_WAN_L3}</b></span>
         <span style="font-size:12px;color:var(--mut)">Протокол: <b style="color:var(--txt)">${ES_WAN}</b></span>
@@ -3870,10 +3874,7 @@ button.item:active{background:rgba(228,232,237,.05)}
         </div>
         <div class="acc-body" id="acc-stats" style="display:none">
           <div class="acc-inner">
-          <div class="acc-grid">
-            <!-- ── Трафик ── -->
             <div class="card">
-              <div class="card-title"><span class="ic-box"><svg class="ic"><use href="#i-gauge"/></svg></span>Трафик с момента загрузки</div>
               <div class="info-row">
                 <span class="ir-label">Интерфейс WAN</span>
                 <span class="ir-value" id="st-iface" style="font-family:monospace;font-size:11px"><span style="color:var(--dim)">…</span></span>
@@ -3891,7 +3892,6 @@ button.item:active{background:rgba(228,232,237,.05)}
                 <span class="ir-value" id="st-conn"><span style="color:var(--dim)">…</span></span>
               </div>
             </div>
-          </div>
           </div>
         </div>
       </div>
