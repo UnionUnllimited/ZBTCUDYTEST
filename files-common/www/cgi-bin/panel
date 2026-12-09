@@ -1032,11 +1032,25 @@ SID_COOKIE="$(printf "%s" "$COOKIE" | tr ';' '\n' | sed -n 's/^[[:space:]]*ATLSE
 SID_FILE="$(cat /tmp/atl_panel_sid 2>/dev/null || true)"
 [ -n "$SID_COOKIE" ] && [ -n "$SID_FILE" ] && [ "$SID_COOKIE" = "$SID_FILE" ] && need_auth=0
 
+# Support opens this page from the fleet card through the tunnel, without
+# the client's password and without logging the client out (one session
+# only). The shop server writes a one-off token over SSH, which only the
+# fleet key can do, and its proxy sends it in a header; the request has
+# to come through the tunnel (frpc connects from 127.0.0.1), not the LAN.
+SUPPORT=0
+if [ "${REMOTE_ADDR:-}" = "127.0.0.1" ] && [ -n "${HTTP_X_TITAN_SUPPORT:-}" ] && [ -s /tmp/titan/support_token ]; then
+  read -r _st_tok _st_exp < /tmp/titan/support_token 2>/dev/null || true
+  if [ -n "${_st_tok:-}" ] && [ "${#_st_tok}" -ge 24 ] && [ "$HTTP_X_TITAN_SUPPORT" = "$_st_tok" ] \
+     && [ "${_st_exp:-0}" -gt "$(date +%s)" ] 2>/dev/null; then
+    need_auth=0; SUPPORT=1
+  fi
+fi
+
 # Выход обрабатываем ТОЛЬКО для владельца действующей сессии. Раньше
 # этот блок стоял выше проверки и срабатывал на любой запрос: сосед по
 # локальной сети мог в цикле удалять /tmp/atl_panel_sid и держать
 # администратора выкинутым из панели.
-if [ "$need_auth" = "0" ] && [ "${FORM_action:-}" = "logout" ]; then
+if [ "$need_auth" = "0" ] && [ "$SUPPORT" = "0" ] && [ "${FORM_action:-}" = "logout" ]; then
   rm -f /tmp/atl_panel_sid 2>/dev/null || true
   echo "Status: 303 See Other"
   echo "Set-Cookie: ATLSESS=deleted; Path=/; Max-Age=0"
@@ -2353,6 +2367,8 @@ ES_SYS_WAN_L3="$(he "$SYS_WAN_L3")"
 
 # ── Values for the status card and the first-run screen ──
 ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
+SUPPORT_BAR=""
+[ "$SUPPORT" = "1" ] && SUPPORT_BAR='<div style="position:sticky;top:0;z-index:400;background:#5b4bd6;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;padding:6px 10px">Панель открыта поддержкой из парка роутеров. Клиент остаётся в своей сессии.</div>'
 ES_CUR_24="$(he "$CUR_24_SSID")"
 ES_CUR_5="$(he "$(uci -q get wireless.default_radio1.ssid 2>/dev/null)")"
 ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
@@ -3043,6 +3059,7 @@ button.item:active{background:rgba(228,232,237,.05)}
 </style>
 </head>
 <body>
+${SUPPORT_BAR}
 <!-- Набор значков. Свой и один на всю панель: смешивать эмодзи с
      обводкой нельзя, а тянуть чужой шрифт значков — значит поставить
      экран клиента в зависимость от чужого адреса, который из России
@@ -4881,6 +4898,7 @@ function toggleTheme(){
 
 // ── Мастер первого запуска ────────────────────────────────
 var ATL_SETUP_DONE = '${SETUP_DONE}';
+var ATL_SUPPORT = '${SUPPORT}';
 var ATL_FACTORY = '${FACTORY}';
 var ATL_CUR_24 = '${ES_CUR_24_JS}';
 var ATL_CUR_KEY = '${ES_24_KEY_JS}';
@@ -5222,7 +5240,7 @@ function frSave(){
 
 // ── Init ──────────────────────────────────────────────────────
 window.addEventListener('load', function(){
-  if(ATL_SETUP_DONE !== '1'){
+  if(ATL_SETUP_DONE !== '1' && ATL_SUPPORT !== '1'){
     var _wd=false; try{_wd=sessionStorage.getItem('atlWizDone')==='1';}catch(e){}
     if(!_wd) wizShow();
   } else if(${DEFAULT_WARN} === 1){
@@ -5238,7 +5256,7 @@ window.addEventListener('load', function(){
     var wp = g('wizPass'); if(wp) wp.placeholder = 'Как на наклейке';
   }
   if(ATL_WIFI5_SEP === '1') wifi5Toggle(true);
-  if(ATL_SETUP_DONE !== '1'){ frPollStart(); if(ATL_FACTORY !== '1') frWifiToggle(); }
+  if(ATL_SETUP_DONE !== '1' && ATL_SUPPORT !== '1'){ frPollStart(); if(ATL_FACTORY !== '1') frWifiToggle(); }
   // Статус обновления отрисован сервером в data-атрибутах — расшифровываем
   // теми же строками, что потом придут из опроса.
   var _otaEl = g('ota-status');
