@@ -2371,6 +2371,13 @@ ES_SYS_WAN_L3="$(he "$SYS_WAN_L3")"
 ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
 SUPPORT_BAR=""
 [ "$SUPPORT" = "1" ] && SUPPORT_BAR='<div style="position:sticky;top:0;z-index:400;background:#5b4bd6;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;padding:6px 10px">Панель открыта поддержкой из парка роутеров. Клиент остаётся в своей сессии.</div>'
+if [ "$GUEST_DOT" = "ok" ]; then
+  GUEST_SAVE_LABEL="Сохранить"
+  GUEST_OFF_BTN='<button class="btn secondary" type="button" onclick="pact('"'"'guest_disable'"'"')">Выключить</button>'
+else
+  GUEST_SAVE_LABEL="Включить гостевую сеть"
+  GUEST_OFF_BTN=""
+fi
 ES_CUR_24="$(he "$CUR_24_SSID")"
 ES_CUR_5="$(he "$(uci -q get wireless.default_radio1.ssid 2>/dev/null)")"
 ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
@@ -2958,6 +2965,8 @@ input::placeholder{color:var(--dim)}
 .fr-step.miss{color:var(--bad)}
 .fr-ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.5;color:var(--mut)}
 .fr-cur{font-size:13.5px;line-height:1.5;color:var(--mut)}
+.chk-row{display:flex;align-items:flex-start;gap:10px;margin:10px 0 0;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;line-height:1.45;color:var(--txt)}
+.chk-row input{width:18px;min-height:18px;height:18px;margin:2px 0 0;flex-shrink:0;cursor:pointer}
 .fr-cur b{color:var(--txt);white-space:nowrap}
 .fr-note{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.5}
 
@@ -3236,7 +3245,7 @@ ${SUPPORT_BAR}
       <button class="tgl ${VPN_TGL}" id="bypassBtn" type="button" aria-label="Включить или выключить VPN" onclick="pact('${BYPASS_ACT}')"><span></span></button>
     </div>
     <div id="vpnServers" class="${VPN_TGL}">
-      <div class="fr-sec">Сервер</div>
+      <div class="fr-sec" style="margin-top:12px">Сервер</div>
       <div class="srv-list" id="srvList"></div>
       <select id="pw_node" hidden>${PW_OPTIONS}</select>
       <button class="btn secondary" style="width:100%;margin-top:10px" type="button" onclick="pingNodes()" id="pingBtn">Проверить скорость серверов</button>
@@ -3317,6 +3326,7 @@ ${SUPPORT_BAR}
   <div class="help-box" onclick="event.stopPropagation()">
     <div class="help-title" id="helpTitle"></div>
     <div class="help-text" id="helpText"></div>
+    <button class="btn primary" type="button" id="helpAct" style="display:none;margin-bottom:8px"></button>
     <button class="btn secondary" type="button" onclick="helpClose()">Понятно</button>
   </div>
 </div>
@@ -3667,7 +3677,7 @@ ${SUPPORT_BAR}
         <span class="adv-icon"><svg class="ic"><use href="#i-gear"/></svg></span>
         <div>
           <div class="adv-title">Расширенные настройки</div>
-          <div class="adv-sub">Сервер, YouTube, провайдер, гостевая сеть, пароль, обновление</div>
+          <div class="adv-sub">YouTube и Discord, провайдер, гостевая сеть, пароль, обновление, диагностика</div>
         </div>
       </div>
       <div class="adv-arr" id="advArr"><svg class="ic"><use href="#i-chev-d"/></svg></div>
@@ -3770,69 +3780,54 @@ ${SUPPORT_BAR}
         </div>
         <div class="acc-body" id="acc-guest" style="display:none">
           <div class="acc-inner">
-          <div class="acc-grid">
+            <!-- One column: the network first, then what applies to it. -->
             <div class="card">
-                    <div class="info-row" style="border-bottom:0;padding-bottom:6px">
-                      <span class="ir-label">Статус</span>
-                      <span id="guest-label-card" class="badge badge-${GUEST_DOT}">${GUEST_LABEL}</span>
-                    </div>
-                    <div class="info-hint">Интернет без VPN, отдельно от ваших устройств. Для детей и гостей.</div>
-                    <label>Название гостевой сети</label>
-                    <input id="ssid_guest" value="${ES_GUEST_SSID}" placeholder="Titan-Guest">
-                    <label>Пароль (не короче 8 символов; пусто: сеть без пароля)</label>
-                    <div class="pw-wrap">
-                      <input id="key_guest" type="password" value="${ES_GUEST_KEY}" placeholder="Без пароля">
-                      <button class="pw-eye" type="button" onclick="togglePw('key_guest')"><svg class="ic"><use href="#i-eye"/></svg></button>
-                    </div>
-                    <div class="row">
-                      <button class="btn primary" style="flex:1" type="button"
-                        onclick="saveGuest()">
-                        <svg class="ic"><use href="#i-check"/></svg>Включить гостевую
-                      </button>
-                    </div>
-                    <div class="row">
-                      <button class="btn danger" style="flex:1" type="button" onclick="pact('guest_disable')">
-                        <svg class="ic"><use href="#i-x"/></svg>Отключить гостевую
-                      </button>
-                    </div>
+              <div class="info-row" style="border-bottom:0;padding-bottom:6px">
+                <span class="ir-label">Гостевая сеть</span>
+                <span id="guest-label-card" class="badge badge-${GUEST_DOT}">${GUEST_LABEL}</span>
+              </div>
+              <div class="info-hint">Отдельная сеть для гостей и детей: интернет без VPN, к вашим устройствам доступа нет.</div>
+              <label>Название сети</label>
+              <input id="ssid_guest" value="${ES_GUEST_SSID}" placeholder="Titan-Guest">
+              <label>Пароль (не короче 8 символов, пусто: без пароля)</label>
+              <div class="pw-wrap">
+                <input id="key_guest" type="password" value="${ES_GUEST_KEY}" placeholder="Без пароля">
+                <button class="pw-eye" type="button" onclick="togglePw('key_guest')"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="row">
+                <button class="btn primary" style="flex:1" type="button" onclick="saveGuest()">
+                  <svg class="ic"><use href="#i-check"/></svg>${GUEST_SAVE_LABEL}
+                </button>
+                ${GUEST_OFF_BTN}
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:12px">
+              <div class="info-row" style="border-bottom:0;padding-bottom:6px">
+                <span class="ir-label">Для детей</span>
+              </div>
+              <div class="info-hint">Действует только в гостевой сети. Подключите к ней устройство ребёнка.</div>
+              <label class="chk-row"><input type="checkbox" id="par_dns" ${PAR_DNS_CHK}><span>Безопасный поиск и без сайтов 18+ (Яндекс DNS для детей)</span></label>
+              <label class="chk-row"><input type="checkbox" id="par_sched" ${PAR_SCHED_CHK} onchange="toggleSched()"><span>Отключать интернет по расписанию</span></label>
+              <div id="sched_fields" style="display:none">
+                <div style="display:flex;gap:10px;margin-top:4px">
+                  <div style="flex:1">
+                    <label>Отключить в</label>
+                    <input id="par_off" type="time" value="${ES_PAR_OFF}" style="text-align:center">
                   </div>
-            <div class="card">
-                    <div class="info-hint">Действует только в гостевой сети.</div>
-                    <div class="info-row" style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
-                      <span class="ir-label"><svg class="ic"><use href="#i-shield"/></svg>Безопасный DNS</span>
-                      <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--txt);font-size:12px">
-                        <input type="checkbox" id="par_dns" style="width:18px;min-height:18px;margin:0;cursor:pointer" ${PAR_DNS_CHK}>
-                        <span style="color:var(--mut);font-size:11px">Yandex.DNS Family</span>
-                      </label>
-                    </div>
-                    <div class="info-row" style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
-                      <span class="ir-label"><svg class="ic"><use href="#i-clock"/></svg>Расписание</span>
-                      <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--txt);font-size:12px">
-                        <input type="checkbox" id="par_sched" style="width:18px;min-height:18px;margin:0;cursor:pointer" ${PAR_SCHED_CHK} onchange="toggleSched()">
-                        <span style="color:var(--mut);font-size:11px">Отключать по времени</span>
-                      </label>
-                    </div>
-                    <div id="sched_fields" style="display:none">
-                      <div style="display:flex;gap:10px;margin-top:8px">
-                        <div style="flex:1">
-                          <label>Отключить в</label>
-                          <input id="par_off" type="time" value="${ES_PAR_OFF}" style="text-align:center">
-                        </div>
-                        <div style="flex:1">
-                          <label>Включить в</label>
-                          <input id="par_on" type="time" value="${ES_PAR_ON}" style="text-align:center">
-                        </div>
-                      </div>
-                    </div>
-                    <label>Блокировать сайты (через запятую)</label>
-                    <input id="par_domains" value="${ES_PAR_DOMAINS}" placeholder="tiktok.com, youtube.com, ...">
-                    <p style="font-size:11px;color:var(--dim);margin:4px 0 10px;text-align:center">Домены через запятую. Работает для гостевой сети.</p>
-                    <div class="row">
-                      <button class="btn primary" style="flex:1" type="button" onclick="saveParental()"><svg class="ic"><use href="#i-check"/></svg>Сохранить</button>
-                      <button class="btn danger" type="button" onclick="pact('parental_off')"><svg class="ic"><use href="#i-x"/></svg>Отключить</button>
-                    </div>
+                  <div style="flex:1">
+                    <label>Включить в</label>
+                    <input id="par_on" type="time" value="${ES_PAR_ON}" style="text-align:center">
                   </div>
-          </div>
+                </div>
+              </div>
+              <label>Запретить сайты (через запятую)</label>
+              <input id="par_domains" value="${ES_PAR_DOMAINS}" placeholder="tiktok.com, instagram.com">
+              <div class="row">
+                <button class="btn primary" style="flex:1" type="button" onclick="saveParental()"><svg class="ic"><use href="#i-check"/></svg>Сохранить</button>
+                <button class="btn secondary" type="button" onclick="pact('parental_off')">Снять ограничения</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -5065,7 +5060,7 @@ function wizFinish(skip){
 // ── "?" help ─────────────────────────────────────────────────
 var HELP = {
   status: ['Сейчас', '<p>Красная точка у строки значит, что нужна ваша помощь, жёлтая: роутер сейчас что-то проверяет. Если точек нет, всё в порядке. Нажмите на строку, чтобы узнать подробнее.</p>'],
-  inet: ['Интернет', '<p>Интернет приходит по кабелю провайдера, вставленному в порт WAN.</p><p>Роутер каждые 2 минуты проверяет, открываются ли сайты. «Нет связи» значит, что кабель на месте, но провайдер сейчас ничего не пропускает: авария на линии или не оплачен договор с провайдером. Роутер в это время ничего не меняет и включит всё сам, когда связь вернётся.</p><p>Если интернета нет совсем, проверьте кабель и перезагрузите роутер. Если провайдер выдал логин и пароль, введите их в расширенных настройках, раздел «Подключение к провайдеру».</p>'],
+  inet: ['Интернет', '<p>Интернет приходит по кабелю провайдера, вставленному в порт WAN.</p><p>Роутер каждые 2 минуты проверяет, открываются ли сайты. «Нет связи» значит, что кабель на месте, но провайдер сейчас ничего не пропускает: авария на линии или не оплачен договор с провайдером. Роутер в это время ничего не меняет и включит всё сам, когда связь вернётся.</p><p>Если интернета нет совсем, проверьте кабель и перезагрузите роутер. Если провайдер выдал логин и пароль, введите их в расширенных настройках, раздел «Подключение к провайдеру».</p><p>Не получается, нет договора или у провайдера своя коробка (оптоволокно, модем)? Подключите Titan через старый роутер: кабель из свободного порта старого роутера в порт WAN роутера Titan. <a href="/instruction/#mac" style="color:var(--acc-on)">Подробнее в инструкции</a>.</p>'],
   vpn: ['VPN', '<p>Сайты, заблокированные в России, роутер открывает через VPN-сервер, остальные напрямую. Так работают все устройства в сети, ставить VPN на телефон не нужно.</p><p>Если на устройстве включён свой VPN, выключите его.</p>'],
   server: ['Сервер VPN', '<p>«Авто» сам выбирает самый быстрый сервер и меняет его, если тот перестал отвечать. Страну вручную стоит выбирать, только если сайту нужна определённая страна.</p><p>«Проверить» показывает, какие серверы отвечают и как быстро. «Отключить VPN» выключает его для всей сети.</p>'],
   yt: ['YouTube и Discord', '<p>Провайдеры замедляют YouTube и Discord. Роутер подбирает способ обойти замедление и пускает их напрямую, без VPN.</p><p>Если способ перестал работать, сервис через несколько минут сам уходит в VPN, а роутер ищет новый. «Найти обход заново» запускает поиск сразу, он идёт до 5 минут.</p><p>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</p>'],
@@ -5080,15 +5075,53 @@ var HELP = {
   stats: ['Трафик', '<p>Сколько данных прошло через роутер с последнего включения.</p>'],
   devices: ['Устройства', '<p>«Как обычно» подходит почти всем. «YouTube и Discord через VPN» нужен там, где обход не помогает: чаще всего это телевизоры Samsung и LG. «Без VPN»: рабочий компьютер, банк, приставка.</p><p>Телефоны часто не сообщают имя, тогда роутер пишет тип устройства, если сумел его узнать. Нажмите «Переименовать», чтобы подписать устройство сами.</p>']
 };
-function sheetOpen(id){ var e = g(id); if(e) e.classList.add('on'); if(id === 'devSheet') fetchDevices(); if(id === 'vpnSheet') renderSrv(); }
+function sheetOpen(id){
+  var e = g(id); if(e) e.classList.add('on');
+  if(id === 'devSheet') fetchDevices();
+  // Which servers answer is known already (cheap): show it at once, so a
+  // dead server is not picked by hand.
+  if(id === 'vpnSheet'){ renderSrv(); pingNodes(); }
+}
+// Every sheet closes by Escape and by a visible button, not only by a tap
+// beside it: on a computer nobody guesses to click the dark background.
+document.addEventListener('keydown', function(ev){
+  if(ev.key !== 'Escape') return;
+  var open = document.querySelectorAll('.sheet.on');
+  for(var i = 0; i < open.length; i++) sheetClose(open[i].id);
+  var h = g('helpSheet'); if(h && h.classList.contains('on')) helpClose();
+  if(typeof menuClose === 'function') menuClose();
+});
+function sheetCloseButtons(){
+  var sheets = document.querySelectorAll('.sheet');
+  for(var i = 0; i < sheets.length; i++){
+    var sh = sheets[i], box = sh.querySelector('.sheet-box');
+    if(!box || !sh.id || sh.id === 'helpSheet' || box.querySelector('.sheet-close')) continue;
+    var has = false, bs = box.querySelectorAll('button');
+    for(var j = 0; j < bs.length; j++) if((bs[j].textContent || '').trim() === 'Закрыть') has = true;
+    if(has) continue;
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'wiz-skip sheet-close'; b.textContent = 'Закрыть';
+    b.style.cssText = 'display:block;margin:14px auto 0';
+    b.setAttribute('onclick', "sheetClose('" + sh.id + "')");
+    box.appendChild(b);
+  }
+}
 function sheetClose(id){ var e = g(id); if(e) e.classList.remove('on'); _devEditing = false; }
 function helpShow(k){
   var h = HELP[k]; if(!h) return;
   g('helpTitle').textContent = h[0];
   g('helpText').innerHTML = h[1];
+  // The fix the text talks about, right under it: the client should not
+  // have to look for it in the advanced settings.
+  var a = g('helpAct'), act = HELP_ACT[k];
+  if(a){
+    a.style.display = act ? '' : 'none';
+    if(act){ a.textContent = act[0]; a.onclick = function(){ helpClose(); pact(act[1]); }; }
+  }
   g('helpSheet').classList.add('on');
 }
 function helpClose(){ g('helpSheet').classList.remove('on'); }
+var HELP_ACT = { yt: ['Найти обход заново', 'zapret_search'], inet: ['Перезапустить интернет', 'restart_inet'] };
 
 // Advanced sections carry their explanation as the first line.
 function accNotes(){
@@ -5253,6 +5286,7 @@ window.addEventListener('load', function(){
   // Cards appear as they are: no staggered fade-in.
   initSsidFields();
   accNotes();
+  sheetCloseButtons();
   if(ATL_FACTORY === '1'){
     var wl = g('wizPassLbl'); if(wl) wl.textContent = 'Новый пароль. Оставьте пустым, чтобы остался пароль с наклейки';
     var wp = g('wizPass'); if(wp) wp.placeholder = 'Как на наклейке';
