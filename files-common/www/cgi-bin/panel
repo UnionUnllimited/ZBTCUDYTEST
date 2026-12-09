@@ -1035,12 +1035,14 @@ SID_FILE="$(cat /tmp/atl_panel_sid 2>/dev/null || true)"
 # Support opens this page from the fleet card through the tunnel, without
 # the client's password and without logging the client out (one session
 # only). The shop server writes a one-off token over SSH, which only the
-# fleet key can do, and its proxy sends it in a header; the request has
-# to come through the tunnel (frpc connects from 127.0.0.1), not the LAN.
+# fleet key can do, and its proxy adds it as the TITANSUP cookie (uhttpd
+# hands a CGI only a fixed set of headers, cookies among them). The
+# request has to come through the tunnel (frpc connects from 127.0.0.1).
 SUPPORT=0
-if [ "${REMOTE_ADDR:-}" = "127.0.0.1" ] && [ -n "${HTTP_X_TITAN_SUPPORT:-}" ] && [ -s /tmp/titan/support_token ]; then
+SUP_COOKIE="$(printf "%s" "$COOKIE" | tr ';' '\n' | sed -n 's/^[[:space:]]*TITANSUP=//p' | tail -n1 | strip_newlines)"
+if [ "${REMOTE_ADDR:-}" = "127.0.0.1" ] && [ -n "$SUP_COOKIE" ] && [ -s /tmp/titan/support_token ]; then
   read -r _st_tok _st_exp < /tmp/titan/support_token 2>/dev/null || true
-  if [ -n "${_st_tok:-}" ] && [ "${#_st_tok}" -ge 24 ] && [ "$HTTP_X_TITAN_SUPPORT" = "$_st_tok" ] \
+  if [ -n "${_st_tok:-}" ] && [ "${#_st_tok}" -ge 24 ] && [ "$SUP_COOKIE" = "$_st_tok" ] \
      && [ "${_st_exp:-0}" -gt "$(date +%s)" ] 2>/dev/null; then
     need_auth=0; SUPPORT=1
   fi
