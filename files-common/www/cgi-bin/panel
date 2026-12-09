@@ -1380,6 +1380,34 @@ HTML
 fi
 
 # ─── API: статус сети ──────────────────────────────────────────
+# The first-run screen asks this every few seconds: is the cable in, is
+# there an address, does the internet answer, and is the router behind
+# another one (the "connect through the old router" way).
+if [ "${GET_ACT:-}" = "api_wan" ]; then
+  echo "Content-type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo ""
+  _if="$(detect_wan_iface)"
+  _st="$(ubus call network.interface."$_if" status 2>/dev/null)"
+  _ip="$(printf '%s' "$_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
+  _dev="$(uci -q get network."$_if".device 2>/dev/null)"
+  [ -n "$_dev" ] || _dev="$(printf '%s' "$_st" | jsonfilter -e '@.device' 2>/dev/null)"
+  _cable=0; [ "$(cat /sys/class/net/"$_dev"/carrier 2>/dev/null)" = 1 ] && _cable=1
+  _proto="$(uci -q get network."$_if".proto 2>/dev/null)"
+  _online=0
+  if [ -n "$_ip" ]; then
+    service_ok inet && _online=1
+  fi
+  _behind=0
+  case "$_ip" in 192.168.*|10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) _behind=1 ;; esac
+  # The old router hands out the same network as ours: nothing would route.
+  _lan="$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)"
+  _clash=0; [ -n "$_ip" ] && [ "${_ip%.*}" = "${_lan%.*}" ] && _clash=1
+  printf '{"cable":%s,"ip":"%s","proto":"%s","online":%s,"behind":%s,"clash":%s}\n' \
+    "$_cable" "$_ip" "$_proto" "$_online" "$_behind" "$_clash"
+  exit 0
+fi
+
 if [ "${GET_ACT:-}" = "api_status" ]; then
   echo "Content-type: application/json; charset=utf-8"
   echo "Cache-Control: no-store, no-cache"
@@ -1843,6 +1871,7 @@ REBOOTPAGE
     redir "Wi-Fi сохранён. Сети перезапускаются…" "" ""
     ;;
   setup_wizard)
+    _wbefore="$(uci -q show wireless 2>/dev/null)"
     # — WiFi 2.4 ГГц —
     ss24_raw="$(printf "%s" "${FORM_ssid_24:-}" | strip_newlines)"
     ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
@@ -1880,8 +1909,14 @@ REBOOTPAGE
         fi
         uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
       fi
-      uci -q commit wireless 2>/dev/null || true
-      { wifi down >/dev/null 2>&1 || true; sleep 2; wifi up >/dev/null 2>&1 || true; } </dev/null >/dev/null 2>&1 &
+      # Restart Wi-Fi only if something changed: the client is usually on
+      # it, and a needless restart throws him off the page mid-setup.
+      if [ -n "$(uci -q changes wireless 2>/dev/null)" ] && [ "$_wbefore" != "$(uci -q show wireless 2>/dev/null)" ]; then
+        uci -q commit wireless 2>/dev/null || true
+        { wifi down >/dev/null 2>&1 || true; sleep 2; wifi up >/dev/null 2>&1 || true; } </dev/null >/dev/null 2>&1 &
+      else
+        uci -q revert wireless 2>/dev/null || true
+      fi
     fi
     # — WAN / Интернет —
     wiz_proto="$(printf "%s" "${FORM_wan_proto:-}" | strip_newlines | trim_spaces)"
@@ -2145,6 +2180,16 @@ if [ "$SUB_UNPAID" = "1" ]; then
     <button class="btn primary" type="button" onclick="payOpen()">Оплатить</button>
   </div>'
 fi
+# The last week of the term: the client has no bot to remind him (a router
+# sold on Avito or in person), so the page itself says it is time to renew.
+if [ "$SUB_UNPAID" != "1" ] && [ -n "$_exp" ] && [ "$_exp" -gt 0 ] 2>/dev/null \
+   && [ $(( _exp - $(date +%s) )) -lt 604800 ]; then
+  SUB_BANNER="<div class=\"sub-unpaid soon\">
+    <div class=\"sub-unpaid-title\">Подписка заканчивается ${SUB_EXPIRE_TXT}</div>
+    <p>Продлите её, чтобы VPN, YouTube и Discord не отключились. Это можно сделать прямо здесь.</p>
+    <button class=\"btn primary\" type=\"button\" onclick=\"payOpen()\">Продлить</button>
+  </div>"
+fi
 
 SEL_DHCP=""; SEL_PPPOE=""; SEL_L2TP=""; SEL_PPTP=""; SEL_STATIC=""
 case "$CUR_WAN" in
@@ -2287,6 +2332,10 @@ ES_DNS1="$(he "$CUR_DNS1")"
 ES_DNS2="$(he "$CUR_DNS2")"
 ES_24_SSID="$(he "$CUR_24_SSID")"
 ES_24_KEY="$(he "$CUR_24_KEY")"
+# A value for a single-quoted JS string inside the page.
+jsq(){ printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g" -e 's/</\\x3c/g'; }
+ES_CUR_24_JS="$(jsq "$CUR_24_SSID")"
+ES_24_KEY_JS="$(jsq "$CUR_24_KEY")"
 ES_5_SSID="$(he "$CUR_5_SSID")"
 ES_5_KEY="$(he "$CUR_5_KEY")"
 ES_PU="$(he "$CUR_USER_CFG")"
@@ -2304,6 +2353,8 @@ ES_SYS_WAN_L3="$(he "$SYS_WAN_L3")"
 
 # ── Values for the status card and the first-run screen ──
 ES_24_SUFFIX="$(he "${CUR_24_SSID#Titan-}")"
+ES_CUR_24="$(he "$CUR_24_SSID")"
+ES_CUR_5="$(he "$(uci -q get wireless.default_radio1.ssid 2>/dev/null)")"
 ES_LAN_IP="$(he "$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1)")"
 ES_CUR_LOGIN="$(he "${CUR_USER_CFG:-admin}")"
 WIFI5_SEPARATE="0"
@@ -2317,13 +2368,13 @@ NODES_DOWN=0; [ -f /tmp/titan/all_dead ] && NODES_DOWN=1
 FAIL_OPEN=0; [ -f /tmp/titan/failopen ] && FAIL_OPEN=1
 if [ "$WAN_HAS_IP" = "1" ] && [ "$LINE_DOWN" = "1" ]; then
   ST_INET="Нет связи"
-  FR_INET_CLASS="bad"; FR_INET_TXT="Кабель подключён, но провайдер сейчас не пускает в интернет. Роутер ждёт и включит всё сам, когда связь вернётся."
+  FR_INET_CLASS="bad"; FR_INET_TXT="Кабель подключён, но провайдер сейчас не пускает в интернет."
 elif [ "$WAN_HAS_IP" = "1" ]; then
   ST_INET="Подключён"
-  FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён, здесь ничего настраивать не нужно."
+  FR_INET_CLASS="ok"; FR_INET_TXT="Интернет подключён. Здесь ничего настраивать не нужно."
 else
   ST_INET="Нет подключения"
-  FR_INET_CLASS="bad"; FR_INET_TXT="Интернета пока нет. Проверьте, что кабель провайдера вставлен в порт WAN. Если провайдер выдал логин и пароль, введите их ниже."
+  FR_INET_CLASS="bad"; FR_INET_TXT="Интернета пока нет."
 fi
 svc_dot(){
   case "$1" in
@@ -2335,13 +2386,13 @@ svc_dot(){
 YT_DOT="$(svc_dot "$YT_TXT")"; DC_DOT="$(svc_dot "$DC_TXT")"
 if [ "$SUB_UNPAID" = "1" ]; then
   SUB_DOT="bad"; ST_SUB="Не оплачена"
-  FR_SUB_TXT="Подписка не оплачена: VPN, YouTube и Discord сейчас недоступны. Оплатить её можно в Telegram-боте."
+  FR_SUB_TXT="Подписка не оплачена: VPN, YouTube и Discord сейчас недоступны. Оплатить её можно здесь же, в меню «Подписка»."
 elif [ -n "$SUB_EXPIRE_TXT" ]; then
   SUB_DOT="ok"; ST_SUB="Оплачена до ${SUB_EXPIRE_TXT}"
-  FR_SUB_TXT="Подписка оплачена до ${SUB_EXPIRE_TXT}. Продлить её можно в Telegram-боте, роутер заметит оплату сам."
+  FR_SUB_TXT="Подписка оплачена до ${SUB_EXPIRE_TXT}. Продлить её можно здесь же, в меню «Подписка»."
 else
   SUB_DOT="ok"; ST_SUB="Активна"
-  FR_SUB_TXT="Подписку можно продлить в Telegram-боте, роутер заметит оплату сам."
+  FR_SUB_TXT="Подписку можно продлить здесь же, в меню «Подписка»."
 fi
 
 # Hero: one sentence about the whole router, worst news first.
@@ -2883,6 +2934,13 @@ input::placeholder{color:var(--dim)}
 .fr-inet.ok{background:var(--ok-dim);color:var(--ok)}
 .fr-inet.bad{background:var(--bad-dim);color:var(--bad)}
 .fr-err{color:var(--bad);font-size:13px;display:none}
+.fr-help{display:flex;flex-direction:column;gap:10px;background:var(--s2);border-radius:var(--rs);padding:12px 14px}
+.fr-step{font-size:13.5px;line-height:1.5;color:var(--mut)}
+.fr-step b{color:var(--txt)}
+.fr-step.miss{color:var(--bad)}
+.fr-ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.5;color:var(--mut)}
+.fr-cur{font-size:13.5px;line-height:1.5;color:var(--mut)}
+.fr-cur b{color:var(--txt);white-space:nowrap}
 .fr-note{font-size:12.5px;color:var(--dim);text-align:center;line-height:1.5}
 
 /* ══ Ожидание ═════════════════════════════════════════════════ */
@@ -3040,31 +3098,57 @@ button.item:active{background:rgba(228,232,237,.05)}
   <div class="wiz-box" style="max-height:calc(100vh - 32px);overflow:auto">
     <div class="wiz-step active" id="wiz0">
       <div class="wiz-title">Настройка роутера</div>
-      <div class="wiz-desc">Роутер уже работает. Задайте свою сеть <span style="white-space:nowrap">Wi-Fi</span> и пароль от этой страницы.</div>
-      <div class="fr-how">
-        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные напрямую. На телефоны и компьютеры ничего устанавливать не нужно.</span></div>
-        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: обходит замедление, а если не выходит, пускает их через VPN.</span></div>
-        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-card"/></svg></span><span>${FR_SUB_TXT}</span></div>
+      <div class="wiz-desc">Займёт пару минут. Если интернет уже есть, достаточно нажать «Готово».</div>
+
+      <div class="fr-sec">1. Интернет</div>
+      <div class="fr-inet ${FR_INET_CLASS}" id="frInet">${FR_INET_TXT}</div>
+      <div id="frNoNet" class="fr-help" style="display:none">
+        <div class="fr-step" id="frCable"><b>Кабель провайдера</b> вставьте в порт <b>WAN</b> на задней стороне роутера. Он подписан WAN и обычно отличается цветом.</div>
+        <div class="fr-step"><b>Если в договоре с провайдером есть логин и пароль</b> для интернета, введите их.
+          <button class="link-btn" type="button" id="frPppLink" onclick="frPppToggle()" style="margin:6px 0 0">Ввести логин и пароль</button>
+          <div id="wizWanPPP" style="display:none;flex-direction:column;gap:10px;margin-top:8px">
+            <div class="wiz-field"><label>Логин от провайдера (из договора)</label>
+              <input class="inp" id="wizPppUser" type="text" placeholder="Логин" autocomplete="off" spellcheck="false"></div>
+            <div class="wiz-field"><label>Пароль от провайдера</label>
+              <div class="pw-wrap"><input class="inp" id="wizPppPass" type="password" placeholder="Пароль" autocomplete="new-password">
+              <button class="pw-eye" type="button" onclick="togglePw('wizPppPass')"><svg class="ic"><use href="#i-eye"/></svg></button></div></div>
+          </div>
+        </div>
+        <div class="fr-step"><b>Не получается, нет договора или у провайдера своя коробка</b> (оптоволокно, модем)? Подключите Titan через старый роутер.
+          <button class="link-btn" type="button" onclick="frPlanB()" style="margin:6px 0 0">Как подключить через старый роутер</button>
+          <div id="frPlanB" style="display:none;margin-top:8px">
+            <ol class="fr-ol">
+              <li>Верните старый роутер или коробку провайдера на место: кабель провайдера снова в неё, как было раньше.</li>
+              <li>Возьмите сетевой кабель (обычно лежит в коробке с роутером). Один конец вставьте в любой свободный порт старого роутера, кроме WAN, другой в порт <b>WAN</b> роутера Titan.</li>
+              <li>Подождите минуту: здесь появится «Интернет подключён». Больше ничего настраивать не нужно.</li>
+            </ol>
+            <p class="sheet-note">Скорость может быть немного ниже, чем напрямую. Телефоны и телевизоры подключайте к сети Titan: в сети старого роутера VPN не работает.</p>
+          </div>
+        </div>
       </div>
 
-      <div class="fr-sec">Ваша сеть Wi-Fi</div>
-      <div class="wiz-field">
-        <label>Название сети (латиницей)</label>
-        <div class="ssid-row">
-          <span class="ssid-pfx">Titan-</span>
-          <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" maxlength="25" style="border-radius:0 8px 8px 0;flex:1;margin:0">
+      <div class="fr-sec">2. Сеть Wi-Fi</div>
+      <div class="fr-cur" id="frWifiCur">Сейчас: <b>${ES_CUR_24}</b> и <b>${ES_CUR_5}</b>, пароль как на наклейке. Менять не обязательно.</div>
+      <button class="link-btn" type="button" id="frWifiLink" onclick="frWifiToggle()" style="margin:0">Задать своё название и пароль</button>
+      <div id="frWifi" style="display:none;flex-direction:column;gap:12px">
+        <div class="wiz-field">
+          <label>Название сети (латиницей)</label>
+          <div class="ssid-row">
+            <span class="ssid-pfx">Titan-</span>
+            <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" maxlength="25" style="border-radius:0 8px 8px 0;flex:1;margin:0">
+          </div>
+          <p class="sheet-note">Будет две сети с одним паролем: Titan-<span class="wiz5">${ES_24_SUFFIX}</span> на 2,4 ГГц, она работает с любыми устройствами и бьёт дальше, и Titan-<span class="wiz5">${ES_24_SUFFIX}</span>-5G на 5 ГГц, она быстрее рядом с роутером.</p>
         </div>
-        <p class="sheet-note">Будет две сети с одним паролем: Titan-<span class="wiz5">${ES_24_SUFFIX}</span> на 2,4 ГГц и Titan-<span class="wiz5">${ES_24_SUFFIX}</span>-5G на 5 ГГц.</p>
-      </div>
-      <div class="wiz-field">
-        <label>Пароль Wi-Fi (не короче 8 символов)</label>
-        <div class="pw-wrap">
-          <input class="inp" id="wizKey" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов" autocomplete="new-password">
-          <button class="pw-eye" type="button" onclick="togglePw('wizKey')"><svg class="ic"><use href="#i-eye"/></svg></button>
+        <div class="wiz-field">
+          <label>Пароль Wi-Fi (не короче 8 символов)</label>
+          <div class="pw-wrap">
+            <input class="inp" id="wizKey" type="password" value="${ES_24_KEY}" placeholder="Не короче 8 символов" autocomplete="new-password">
+            <button class="pw-eye" type="button" onclick="togglePw('wizKey')"><svg class="ic"><use href="#i-eye"/></svg></button>
+          </div>
         </div>
       </div>
 
-      <div class="fr-sec">Пароль от этой страницы</div>
+      <div class="fr-sec">3. Пароль от этой страницы</div>
       <div class="wiz-field">
         <label id="wizPassLbl">Новый пароль (логин остаётся ${ES_CUR_LOGIN})</label>
         <div class="pw-wrap">
@@ -3073,23 +3157,26 @@ button.item:active{background:rgba(228,232,237,.05)}
         </div>
       </div>
 
-      <div class="fr-sec">Интернет</div>
-      <div class="fr-inet ${FR_INET_CLASS}" id="frInet">${FR_INET_TXT}</div>
-      <button class="link-btn" type="button" id="frPppLink" onclick="frPppToggle()" style="margin:0">Провайдер выдал логин и пароль?</button>
-      <div id="wizWanPPP" style="display:none;flex-direction:column;gap:10px">
-        <div class="wiz-field"><label>Логин от провайдера (из договора)</label>
-          <input class="inp" id="wizPppUser" type="text" placeholder="Логин" autocomplete="off" spellcheck="false"></div>
-        <div class="wiz-field"><label>Пароль от провайдера</label>
-          <div class="pw-wrap"><input class="inp" id="wizPppPass" type="password" placeholder="Пароль" autocomplete="new-password">
-          <button class="pw-eye" type="button" onclick="togglePw('wizPppPass')"><svg class="ic"><use href="#i-eye"/></svg></button></div></div>
+      <div class="fr-how">
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-shield"/></svg></span><span>Заблокированные сайты открываются через VPN, остальные напрямую. На телефоны и компьютеры ничего устанавливать не нужно, а своё приложение VPN на них лучше выключить.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-bolt"/></svg></span><span>YouTube и Discord роутер настраивает сам: обходит замедление, а если не выходит, пускает их через VPN.</span></div>
+        <div class="fr-item"><span class="fr-ic"><svg class="ic"><use href="#i-card"/></svg></span><span>${FR_SUB_TXT}</span></div>
       </div>
 
       <div class="fr-err" id="frErr"></div>
       <div class="wiz-actions">
-        <button class="btn primary" type="button" onclick="frSave()">Сохранить</button>
+        <button class="btn primary" type="button" id="frSaveBtn" onclick="frSave()">Готово</button>
       </div>
-      <div class="fr-note">После сохранения Wi-Fi перезапустится: подключитесь к сети с новым названием и паролем. Эта страница: <b>${ES_LAN_IP}</b> или <b>http://titan.lan</b></div>
+      <div class="fr-note">Эта страница всегда открывается по адресу <b>${ES_LAN_IP}</b> или <b>http://titan.lan</b></div>
       <button class="wiz-skip" type="button" onclick="wizFinish(true)">Пропустить, настрою позже</button>
+    </div>
+    <div class="wiz-step" id="wizDone">
+      <div class="wiz-title" id="frDoneTitle">Сохраняем…</div>
+      <div class="fr-inet" id="frDoneText"></div>
+      <div class="wiz-actions" id="frDoneActs" style="display:none">
+        <button class="btn primary" type="button" onclick="location.href='/cgi-bin/panel'">На главную</button>
+      </div>
+      <button class="wiz-skip" type="button" id="frDoneBack" style="display:none" onclick="frBack()">Вернуться к настройке</button>
     </div>
   </div>
 </div>
@@ -3419,6 +3506,8 @@ button.item:active{background:rgba(228,232,237,.05)}
   .sub-unpaid{background:var(--s1);border-radius:var(--r);padding:18px;margin:0 0 6px;box-shadow:var(--edge)}
   .sub-unpaid-title{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;color:var(--bad);margin-bottom:6px}
   .sub-unpaid-title::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--bad)}
+  .sub-unpaid.soon .sub-unpaid-title{color:var(--warn)}
+  .sub-unpaid.soon .sub-unpaid-title::before{background:var(--warn)}
   .sub-unpaid p{color:var(--mut);font-size:14px;line-height:1.5;margin:0 0 14px}
   .sub-unpaid .btn{width:100%;display:flex;align-items:center;justify-content:center;text-decoration:none}
 
@@ -4793,6 +4882,9 @@ function toggleTheme(){
 // ── Мастер первого запуска ────────────────────────────────
 var ATL_SETUP_DONE = '${SETUP_DONE}';
 var ATL_FACTORY = '${FACTORY}';
+var ATL_CUR_24 = '${ES_CUR_24_JS}';
+var ATL_CUR_KEY = '${ES_24_KEY_JS}';
+var ATL_LAN_IP = '${ES_LAN_IP}';
 var _wizStep = 0;
 var _wizSkipWifi = false;
 var _wizSkipWan  = false;
@@ -4825,6 +4917,7 @@ function wizShow(){
   var ov = document.getElementById('wizOverlay');
   if(ov) ov.classList.add('on');
   wizGoTo(0);
+  frPollStart();
 }
 function wizGoTo(n){
   _wizStep = n;
@@ -5004,37 +5097,127 @@ function frPppToggle(){
   var b = g('wizWanPPP'); if(!b) return;
   b.style.display = (b.style.display === 'none') ? 'flex' : 'none';
 }
+function frPlanB(){
+  var b = g('frPlanB'); if(b) b.style.display = (b.style.display === 'none') ? '' : 'none';
+}
+function frWifiToggle(){
+  var b = g('frWifi'), l = g('frWifiLink'); if(!b) return;
+  var on = b.style.display === 'none';
+  b.style.display = on ? 'flex' : 'none';
+  if(l) l.textContent = on ? 'Оставить как на наклейке' : 'Задать своё название и пароль';
+}
 document.addEventListener('input', function(ev){
   if(!ev.target || ev.target.id !== 'wizSsid') return;
   var els = document.querySelectorAll('.wiz5');
   for(var i = 0; i < els.length; i++) els[i].textContent = ev.target.value;
 });
 function frErr(t){ var e = g('frErr'); if(e){ e.textContent = t; e.style.display = t ? 'block' : 'none'; } }
+
+// The internet block follows the router live: the client plugs the cable
+// or the old router in and sees the result without reloading the page.
+var _frPollOn = false, _frLast = null;
+function frInetShow(d){
+  _frLast = d;
+  var box = g('frInet'), help = g('frNoNet'), cab = g('frCable'); if(!box) return;
+  var ok = d.online === 1, txt;
+  if(ok && d.behind === 1) txt = 'Интернет подключён через другой роутер. Здесь ничего настраивать не нужно.';
+  else if(ok) txt = 'Интернет подключён. Здесь ничего настраивать не нужно.';
+  else if(d.clash === 1) txt = 'Старый роутер выдаёт такие же адреса, как Titan. Напишите в поддержку, это настраивается за минуту.';
+  else if(d.cable !== 1) txt = 'Кабель в порт WAN не вставлен.';
+  else if(d.ip) txt = 'Кабель подключён, но интернет не отвечает. Подождите минуту или попробуйте шаги ниже.';
+  else if(d.proto === 'pppoe') txt = 'Провайдер не пустил по этому логину и паролю. Проверьте их или подключите через старый роутер.';
+  else txt = 'Кабель подключён, но провайдер не выдаёт интернет. Попробуйте шаги ниже.';
+  box.textContent = txt;
+  box.className = 'fr-inet ' + (ok ? 'ok' : 'bad');
+  if(help) help.style.display = ok ? 'none' : 'flex';
+  if(cab) cab.className = 'fr-step' + (d.cable !== 1 ? ' miss' : '');
+}
+function frPoll(){
+  if(!_frPollOn) return;
+  fetch('/cgi-bin/panel?action=api_wan', {credentials:'include', cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){ frInetShow(d); })
+    .catch(function(){})
+    .then(function(){ if(_frPollOn) setTimeout(frPoll, 4000); });
+}
+function frPollStart(){ if(_frPollOn) return; _frPollOn = true; frPoll(); }
+
+function frDone(title, text, cls, acts, back){
+  wizGoTo('Done');
+  g('frDoneTitle').textContent = title;
+  var t = g('frDoneText'); t.textContent = text; t.className = 'fr-inet' + (cls ? ' ' + cls : '');
+  g('frDoneActs').style.display = acts ? '' : 'none';
+  g('frDoneBack').style.display = back ? '' : 'none';
+}
+function frBack(){ wizGoTo(0); }
+
+// After a provider login: wait up to a minute for the router to connect.
+function frWaitOnline(tries){
+  fetch('/cgi-bin/panel?action=api_wan', {credentials:'include', cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(d.online === 1){ frDone('Готово', 'Интернет подключён. Роутер работает, больше ничего делать не нужно.', 'ok', true, false); return; }
+      if(tries <= 0){
+        frInetShow(d);
+        frDone('Провайдер не пускает', 'Роутер не смог подключиться с этим логином и паролем. Проверьте их по договору или подключите Titan через старый роутер.', 'bad', false, true);
+        return;
+      }
+      setTimeout(function(){ frWaitOnline(tries - 1); }, 5000);
+    })
+    .catch(function(){ setTimeout(function(){ frWaitOnline(tries - 1); }, 5000); });
+}
+
 function frSave(){
+  var wifiOpen = g('frWifi') && g('frWifi').style.display !== 'none';
   var name = (g('wizSsid').value || '').trim();
   var key = g('wizKey').value || '';
   var pass = g('wizPass').value || '';
-  if(!name){ frErr('Введите название сети.'); return; }
-  if(hasCyrillic(name) || !isAscii(name)){ frErr('Название сети: только латинские буквы, цифры и знаки.'); return; }
-  if(name.length > 26){ frErr('Название сети: не длиннее 26 символов.'); return; }
-  if(key.length < 8 || !isAsciiNoSpace(key)){ frErr('Пароль Wi-Fi: не короче 8 символов, латиницей, без пробелов.'); return; }
+  var f = {action:'setup_wizard', new_user:ATL_CUR_LOGIN, new_pass:pass};
+  var wifiChanged = false;
+  if(wifiOpen){
+    if(!name){ frErr('Введите название сети.'); return; }
+    if(hasCyrillic(name) || !isAscii(name)){ frErr('Название сети: только латинские буквы, цифры и знаки.'); return; }
+    if(name.length > 26){ frErr('Название сети: не длиннее 26 символов.'); return; }
+    if(key.length < 8 || !isAsciiNoSpace(key)){ frErr('Пароль Wi-Fi: не короче 8 символов, латиницей, без пробелов.'); return; }
+    wifiChanged = ('Titan-' + name) !== ATL_CUR_24 || key !== ATL_CUR_KEY;
+    if(wifiChanged){ f.ssid_24 = 'Titan-' + name; f.key_24 = key; f.ssid_5 = 'Titan-' + name + '-5G'; f.key_5 = key; }
+  }
   // With a label the panel password may stay as printed: empty keeps it.
   var passOptional = (ATL_FACTORY === '1' && pass === '');
   if(!passOptional && (pass.length < 8 || !isAsciiNoSpace(pass))){ frErr('Пароль от страницы: не короче 8 символов, латиницей, без пробелов.'); return; }
-  var f = {action:'setup_wizard', ssid_24:'Titan-'+name, key_24:key, ssid_5:'Titan-'+name+'-5G', key_5:key, new_user:ATL_CUR_LOGIN, new_pass:pass};
-  var ppp = g('wizWanPPP');
+  var ppp = g('wizWanPPP'), withPpp = false;
   if(ppp && ppp.style.display !== 'none'){
     var u = (g('wizPppUser').value || '').trim(), pp = g('wizPppPass').value || '';
     if(u || pp){
       if(!u || !pp){ frErr('Введите и логин, и пароль от провайдера.'); return; }
-      f.wan_proto = 'pppoe'; f.pppoe_user = u; f.pppoe_pass = pp;
+      if(!isAscii(u) || !isAscii(pp)){ frErr('Логин и пароль от провайдера вводятся латиницей, как в договоре.'); return; }
+      f.wan_proto = 'pppoe'; f.pppoe_user = u; f.pppoe_pass = pp; withPpp = true;
     }
   }
   frErr('');
   try{ sessionStorage.setItem('atlWizDone','1'); }catch(e){}
-  var fm = document.createElement('form'); fm.method = 'POST'; fm.action = '/cgi-bin/panel';
-  Object.keys(f).forEach(function(k){ var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = f[k]; fm.appendChild(i); });
-  document.body.appendChild(fm); fm.submit();
+  _frPollOn = false;
+  if(wifiChanged){
+    // Wi-Fi restarts right after saving and this page loses the router.
+    frDone('Подключитесь к новой сети', 'Wi-Fi перезапускается. Через полминуты подключите телефон к сети ' + f.ssid_24 + ' или ' + f.ssid_5 + ' с новым паролем и откройте ' + ATL_LAN_IP + ' снова.', 'ok', false, false);
+  } else {
+    frDone('Сохраняем…', withPpp ? 'Подключаемся к провайдеру, это до минуты.' : 'Секунду.', '', false, false);
+  }
+  var body = new URLSearchParams();
+  Object.keys(f).forEach(function(k){ body.append(k, f[k]); });
+  fetch('/cgi-bin/panel', {method:'POST', credentials:'include', body:body})
+    .then(function(r){
+      var e = '';
+      try{ e = new URL(r.url).searchParams.get('e') || ''; }catch(x){}
+      if(e){ frDone('Не сохранилось', e, 'bad', false, true); return; }
+      if(wifiChanged) return;
+      if(withPpp){ setTimeout(function(){ frWaitOnline(10); }, 6000); return; }
+      var on = _frLast && _frLast.online === 1;
+      frDone('Готово', on ? 'Роутер работает, больше ничего делать не нужно.' : 'Настройки сохранены. Интернета пока нет: подключите кабель провайдера или старый роутер, роутер включится сам.', on ? 'ok' : 'bad', true, !on);
+    })
+    .catch(function(){
+      if(!wifiChanged) frDone('Не сохранилось', 'Роутер не ответил. Проверьте, что вы подключены к его сети, и попробуйте ещё раз.', 'bad', false, true);
+    });
 }
 
 // ── Init ──────────────────────────────────────────────────────
@@ -5055,7 +5238,7 @@ window.addEventListener('load', function(){
     var wp = g('wizPass'); if(wp) wp.placeholder = 'Как на наклейке';
   }
   if(ATL_WIFI5_SEP === '1') wifi5Toggle(true);
-  if(ATL_SETUP_DONE !== '1'){ var _fi = g('frInet'); if(_fi && _fi.classList.contains('bad')) frPppToggle(); }
+  if(ATL_SETUP_DONE !== '1'){ frPollStart(); if(ATL_FACTORY !== '1') frWifiToggle(); }
   // Статус обновления отрисован сервером в data-атрибутах — расшифровываем
   // теми же строками, что потом придут из опроса.
   var _otaEl = g('ota-status');

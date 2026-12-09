@@ -65,7 +65,7 @@ body.bare .preview .label { zoom: 1; outline: 0; }
     <div class="label" id="label">
       <div class="qr wifi" id="qrWifi"></div>
       <div class="qr doc" id="qrDoc"></div>
-      <div class="cap wifi">Wi-Fi 5 ГГц</div>
+      <div class="cap wifi">Wi-Fi</div>
       <div class="cap doc">Инструкция</div>
       <div class="brand">Titan<br>Router</div>
       <div class="mac" id="lMac"></div>
@@ -121,7 +121,8 @@ body.bare .preview .label { zoom: 1; outline: 0; }
     // once the phone is on the router's Wi-Fi, even without internet.
     // The code joins the 5 GHz network: phones are faster there; TVs and
     // smart devices take the 2.4 GHz name by hand.
-    g('qrWifi').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(ssid5) + ';P:' + esc(d.key) + ';;', 'M');
+    // 2.4 GHz: every phone, TV and old tablet sees it; not all see 5 GHz.
+    g('qrWifi').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(d.ssid) + ';P:' + esc(d.key) + ';;', 'M');
     g('qrDoc').innerHTML = qrSvg('http://' + ip + '/instruction', 'M');
     g('preview').hidden = false;
     g('actions').hidden = false;
