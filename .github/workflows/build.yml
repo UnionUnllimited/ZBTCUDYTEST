@@ -2,7 +2,7 @@ name: Build Titan Router Firmware
 
 on:
   push:
-    branches: [main]
+    branches: [main, replay-titan1]
     paths:
       - 'files-common/**'
       - 'files-zbt/**'
