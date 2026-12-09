@@ -46,7 +46,14 @@ uci -q delete system.zram_swap 2>/dev/null
 uci set system.zram_swap=zram
 uci set system.zram_swap.enabled='1'
 uci set system.zram_swap.zram_size_mb="$ZRAM_MB"
+
+# ── Cron quiet ──────────────────────────────────
+# At the default level crond writes a line for every job it starts:
+# five a minute here, a quarter of the 128 KB log, and most of the log
+# saved before a reboot (titan_lastlog). Level 9 leaves only failures.
+uci set system.@system[0].cronloglevel='9'
 uci commit system
+/etc/init.d/cron restart 2>/dev/null
 
 logger -t system_tweaks "Applied: IPv6 off, flow offload off, zram=${ZRAM_MB}MB"
 exit 0

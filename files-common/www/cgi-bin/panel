@@ -147,6 +147,13 @@ json_escape(){
 # Диапазон [ -~] включает ; ` $ | & и кавычки. Значения после неё можно
 # передавать только закавыченными и только туда, где нет разбора шеллом.
 is_ascii(){ printf "%s" "$1" | LC_ALL=C grep -q '^[ -~]*$'; }
+# "Titan-" if the router's network is named our way (or not named yet),
+# nothing if the client named it otherwise: then his name stays as is.
+wifi_prefix(){
+  case "$(uci -q get wireless.default_radio0.ssid 2>/dev/null || true)" in
+    ""|Titan-*|titan-*|"Titan "*) printf 'Titan-' ;;
+  esac
+}
 
 # Время в формате ЧЧ:ММ. Без этой проверки значение уходило прямо в файл
 # заданий cron, и строка вида «* * * * * команда #:00» давала выполнение
@@ -1837,10 +1844,13 @@ REBOOTPAGE
     ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
     [ -z "$ss24_chk" ] && redir "" "SSID 2.4 ГГц не может быть пустым." ""
     is_ascii "$ss24_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
-    # Принудительно добавляем префикс Titan- если его нет
+    # "Titan-" goes in front only on a router that uses our naming. A
+    # network the client named otherwise keeps its name: the prefix would
+    # rename it, and every device in the flat would drop off.
+    wifi_pfx="$(wifi_prefix)"
     case "$ss24_raw" in
       Titan-*|titan-*) : ;;
-      *) ss24_raw="Titan-${ss24_raw}" ;;
+      *) ss24_raw="${wifi_pfx}${ss24_raw}" ;;
     esac
     ss5_raw="$(printf "%s" "${FORM_ssid_5:-}" | strip_newlines)"
     ss5_chk="$(printf "%s" "$ss5_raw" | trim_spaces)"
@@ -1848,7 +1858,7 @@ REBOOTPAGE
       is_ascii "$ss5_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
       case "$ss5_raw" in
         Titan-*|titan-*) : ;;
-        *) ss5_raw="Titan-${ss5_raw}" ;;
+        *) ss5_raw="${wifi_pfx}${ss5_raw}" ;;
       esac
     fi
     k24="$(printf "%s" "${FORM_key_24:-}" | strip_newlines)"
@@ -1862,12 +1872,11 @@ REBOOTPAGE
       is_ascii_nospace "$k5" || redir "" "Пароль 5 ГГц: латиница, без пробелов." ""
     fi
     uci -q set wireless.default_radio0.ssid="$ss24_raw" 2>/dev/null || true
+    # An empty password keeps the one there is. It used to make the
+    # network open: one cleared field, and the neighbours were on it.
     if [ -n "$k24" ]; then
       uci -q set wireless.default_radio0.encryption="psk2" 2>/dev/null || true
       uci -q set wireless.default_radio0.key="$k24" 2>/dev/null || true
-    else
-      uci -q set wireless.default_radio0.encryption="none" 2>/dev/null || true
-      uci -q delete wireless.default_radio0.key 2>/dev/null || true
     fi
     uci -q set wireless.default_radio0.disabled="0" 2>/dev/null || true
     if uci -q get wireless.radio1.type >/dev/null 2>&1; then
@@ -1875,9 +1884,6 @@ REBOOTPAGE
       if [ -n "$k5" ]; then
         uci -q set wireless.default_radio1.encryption="psk2" 2>/dev/null || true
         uci -q set wireless.default_radio1.key="$k5" 2>/dev/null || true
-      else
-        uci -q set wireless.default_radio1.encryption="none" 2>/dev/null || true
-        uci -q delete wireless.default_radio1.key 2>/dev/null || true
       fi
       uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
     fi
@@ -1893,19 +1899,18 @@ REBOOTPAGE
     ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
     if [ -n "$ss24_chk" ]; then
       is_ascii "$ss24_raw" || redir "" "SSID: только латиница, цифры, пробелы." ""
-      case "$ss24_raw" in Titan-*|titan-*) : ;; *) ss24_raw="Titan-${ss24_raw}" ;; esac
+      wifi_pfx="$(wifi_prefix)"
+      case "$ss24_raw" in Titan-*|titan-*) : ;; *) ss24_raw="${wifi_pfx}${ss24_raw}" ;; esac
       k24="$(printf "%s" "${FORM_key_24:-}" | strip_newlines)"
       if [ -n "$k24" ]; then
         len_ge_8 "$k24" || redir "" "Пароль WiFi: минимум 8 символов." ""
         is_ascii_nospace "$k24" || redir "" "Пароль WiFi: латиница без пробелов." ""
       fi
       uci -q set wireless.default_radio0.ssid="$ss24_raw" 2>/dev/null || true
+      # Empty password: keep the current one, never an open network.
       if [ -n "$k24" ]; then
         uci -q set wireless.default_radio0.encryption="psk2" 2>/dev/null || true
         uci -q set wireless.default_radio0.key="$k24" 2>/dev/null || true
-      else
-        uci -q set wireless.default_radio0.encryption="none" 2>/dev/null || true
-        uci -q delete wireless.default_radio0.key 2>/dev/null || true
       fi
       uci -q set wireless.default_radio0.disabled="0" 2>/dev/null || true
       # — WiFi 5 ГГц —
@@ -1914,14 +1919,11 @@ REBOOTPAGE
       k5="$(printf "%s" "${FORM_key_5:-}" | strip_newlines)"
       if [ -n "$ss5_chk" ] && uci -q get wireless.radio1.type >/dev/null 2>&1; then
         is_ascii "$ss5_raw" || true
-        case "$ss5_raw" in Titan-*|titan-*) : ;; *) ss5_raw="Titan-${ss5_raw}" ;; esac
+        case "$ss5_raw" in Titan-*|titan-*) : ;; *) ss5_raw="${wifi_pfx}${ss5_raw}" ;; esac
         uci -q set wireless.default_radio1.ssid="$ss5_raw" 2>/dev/null || true
         if [ -n "$k5" ]; then
           uci -q set wireless.default_radio1.encryption="psk2" 2>/dev/null || true
           uci -q set wireless.default_radio1.key="$k5" 2>/dev/null || true
-        else
-          uci -q set wireless.default_radio1.encryption="none" 2>/dev/null || true
-          uci -q delete wireless.default_radio1.key 2>/dev/null || true
         fi
         uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
       fi
@@ -4042,6 +4044,7 @@ function clearFldErrs(){
   for(var i=0;i<inps.length;i++){ inps[i].style.borderColor=''; inps[i].style.boxShadow=''; }
 }
 
+function k24Val(){ return g('key_24') ? g('key_24').value : ''; }
 function saveWifi(){
   clearFldErrs();
   var _b5 = g('wifi5Box');
@@ -4059,7 +4062,8 @@ function saveWifi(){
   if(!suf24){ showFldErr('ssid_24_suffix','Название сети не может быть пустым'); return; }
   if(hasCyrillic(suf24)){ showFldErr('ssid_24_suffix','Кириллица не поддерживается в названии Wi-Fi. Используйте латинские буквы (A–Z), цифры и символы'); return; }
   if(!isAscii(suf24)){ showFldErr('ssid_24_suffix','Только латиница, цифры и символы (!, _, -, и т.д.). Кириллица и спецсимволы запрещены'); return; }
-  if(suf24.length > 25){ showFldErr('ssid_24_suffix','Максимум 25 символов: вместе с «Titan-» и «-5G» название не длиннее 32'); return; }
+  if(suf24.length > (_ssidPfx ? 25 : 29)){ showFldErr('ssid_24_suffix', _ssidPfx ? 'Максимум 25 символов: вместе с «Titan-» и «-5G» название не длиннее 32' : 'Максимум 29 символов: вместе с «-5G» название не длиннее 32'); return; }
+  if(!k24Val()){ showFldErr('key_24','Введите пароль: без него к Wi-Fi подключится кто угодно'); return; }
   var k24 = g('key_24') ? g('key_24').value : '';
   if(k24 && k24.length < 8){ showFldErr('key_24','Пароль: минимум 8 символов'); return; }
   if(k24 && hasCyrillic(k24)){ showFldErr('key_24','Пароль: кириллица не поддерживается, используйте латиницу'); return; }
@@ -4069,7 +4073,7 @@ function saveWifi(){
   if(suf5){
     if(hasCyrillic(suf5)){ showFldErr('ssid_5_suffix','Кириллица не поддерживается в названии Wi-Fi. Используйте латинские буквы'); return; }
     if(!isAscii(suf5)){ showFldErr('ssid_5_suffix','Только латиница, цифры и символы'); return; }
-    if(suf5.length > 28){ showFldErr('ssid_5_suffix','Максимум 28 символов'); return; }
+    if(suf5.length > (_ssidPfx ? 26 : 32)){ showFldErr('ssid_5_suffix', _ssidPfx ? 'Максимум 26 символов' : 'Максимум 32 символа'); return; }
   }
   var k5 = g('key_5') ? g('key_5').value : '';
   if(k5 && k5.length < 8){ showFldErr('key_5','Пароль: минимум 8 символов'); return; }
@@ -4211,10 +4215,13 @@ function menuClose(){
 function menuToggle(){ _menuOpen ? menuClose() : menuOpen(); }
 
 // ── WAN fields toggle ─────────────────────────────────────────
+// "Titan-" in front of the name, or nothing when the client named his
+// network otherwise: saving must not rename it (set in initSsidFields).
+var _ssidPfx = 'Titan-';
 function updateSsid24(){
   var sf=document.getElementById('ssid_24_suffix');
   var hid=document.getElementById('ssid_24');
-  if(sf&&hid) hid.value='Titan-'+sf.value;
+  if(sf&&hid) hid.value=_ssidPfx+sf.value;
   // The 5 GHz name follows as "<name>-5G" until it is edited by hand.
   var s5 = document.getElementById('ssid_5_suffix');
   if(s5 && !_ssid5Manual && sf){ s5.value = sf.value + '-5G'; updateSsid5(false); }
@@ -4234,7 +4241,7 @@ function updateSsid5(byHand){
   if(byHand) _ssid5Manual = true;
   var sf=document.getElementById('ssid_5_suffix');
   var hid=document.getElementById('ssid_5');
-  if(sf&&hid) hid.value='Titan-'+sf.value;
+  if(sf&&hid) hid.value=_ssidPfx+sf.value;
   if(sf&&sf.value){
     if(hasCyrillic(sf.value)){
       sf.style.borderColor='var(--bad)';
@@ -4252,6 +4259,14 @@ function initSsidFields(){
   var s24=document.getElementById('ssid_24_suffix');
   var v5=document.getElementById('ssid_5');
   var s5=document.getElementById('ssid_5_suffix');
+  _ssidPfx = (v24 && v24.value && !/^Titan[-\s]/i.test(v24.value)) ? '' : 'Titan-';
+  if(!_ssidPfx){
+    var pf=document.querySelectorAll('#wifiSheet .ssid-pfx');
+    for(var i=0;i<pf.length;i++) pf[i].style.display='none';
+    if(s24){ s24.style.borderRadius='var(--rs)'; s24.maxLength=29; }
+    if(s5){ s5.style.borderRadius='var(--rs)'; s5.maxLength=32; }
+    strip=function(v){return v||'';};
+  }
   if(v24&&s24) s24.value=strip(v24.value);
   if(v5&&s5) s5.value=strip(v5.value);
   // A 5 GHz name that is not "<2.4 name>-5G" was set by hand: keep it.
@@ -4607,7 +4622,10 @@ function otaSetStatus(code, at){
   if(!code){ el.textContent = 'ещё не проверялось'; return; }
   var txt = OTA_STATUS_TXT[code] || code;
   var ts = parseInt(at, 10);
-  if(ts > 0) txt += ' · ' + new Date(ts*1000).toLocaleString('ru-RU');
+  // Date and time without seconds, never split inside the date: the full
+  // toLocaleString wrapped as "09.12.20 / 26, 20:34:23" on a phone.
+  if(ts > 0){ var dt = new Date(ts*1000); txt += ' · ' + dt.toLocaleDateString('ru-RU').replace(/ /g,'\u00a0') + ', ' + dt.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); }
+  el.style.wordBreak = 'keep-all'; el.style.overflowWrap = 'normal';
   el.textContent = txt;
 }
 
