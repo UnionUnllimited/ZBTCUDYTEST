@@ -26,6 +26,14 @@ function renderPanel(setup) {
   return template.replace(/^.*\$\{(?:ERR|MSG):\+.*$/gm,'')
     .replace(/\$\{(\w+)\}/g, (_,name)=>values[name] || '').replace(/\\([\\$\x60])/g,'$1');
 }
+function renderLogin() {
+  const values = {...g,LOGIN_HINT:panel.match(/^  LOGIN_HINT="([^"]+)"/m)[1],
+    LOGIN_LOST:panel.match(/^LOGIN_LOST='([^']+)'/m)[1],ES_LOGIN_MODEL:'TR3000',ES_MAC:'02:00:00:00:00:01'};
+  const template=panel.split('cat <<HTML\n').find(t=>t.includes('name="action" value="login"')).split('\nHTML\n')[0];
+  return template.replace(/^.*\$\{(?:ERR|MSG):\+.*$/gm,'')
+    .replace(/\$\{ES_LOGIN_MODEL:\+(.+)\}/g,'$1')
+    .replace(/\$\{(\w+)\}/g, (_,name)=>values[name] || '').replace(/\\([\\$\x60])/g,'$1');
+}
 const checks = [];
 function check(name, value) { assert.ok(value, name); checks.push(name); }
 const expected = 'quickstart mac wifi panel wizard status diag internet vpn youtube devices guest traffic access subscription update problems faq reset support'.split(' ');
@@ -39,7 +47,7 @@ async function main(){
     page.on('pageerror', err=>problems.push(err.message));
     const received = [];
     const api = {
-      api_wan:{online:1,cable:1,ip:'192.0.2.2'},api_devices:{devices:[]},api_status:{},api_stats:{},
+      api_label:{error:'login'},api_wan:{online:1,cable:1,ip:'192.0.2.2'},api_devices:{devices:[]},api_status:{},api_stats:{},
       api_ping_nodes:{auto:33,'p-1':45},api_ota:{build:257,running:false,status:'attempt_limit'},
       api_pay_state:{ok:true,plans:[{id:1,title:'Example',price:100}]}
     };
@@ -58,7 +66,7 @@ async function main(){
           if(!(action in api)) problems.push('unexpected panel call '+action);
           return route.fulfill({json:api[action]||{}});
         }
-        return route.fulfill({contentType:'text/html; charset=utf-8',body:renderPanel(u.searchParams.has('new'))});
+        return route.fulfill({contentType:'text/html; charset=utf-8',body:u.searchParams.has('login')?renderLogin():renderPanel(u.searchParams.has('new'))});
       }
       if(u.pathname==='/cgi-bin/my-mac') return route.fulfill({body:'sample MAC'});
       const file = u.pathname+(u.pathname.endsWith('/')?'index.html':'');
@@ -84,6 +92,31 @@ async function main(){
     });
     check('label Wi-Fi payload for 2.4 GHz',codes[0]);
     check('label manual URL payload',codes[1]);
+    check('valid label can be printed',await page.locator('#printBtn').isVisible());
+    await page.goto(base+'/cgi-bin/panel?login=1');
+    check('login uses label password',(await page.locator('.hint').first().textContent()).includes('пароль панели'));
+    check('login warns about settings loss',(await page.locator('.hint').last().textContent()).includes('Reset от 3 секунд сбросит настройки'));
+    await page.locator('a[href="/instruction/#problems"]').click();
+    await page.waitForURL(base+'/instruction/#problems');
+    check('login help reaches recovery',await page.locator('#problems').isVisible());
+    await page.locator('#problems a[href="/label/"]').click();
+    await page.getByText(/Для повторной печати войдите/).waitFor();
+    check('reprint explains reset',(await page.locator('#msg').textContent()).includes('сбросит настройки'));
+    check('no blank label',await page.locator('#preview').isHidden());
+    check('no print before login',await page.locator('#printBtn').isHidden());
+    check('sign-in path available',await page.getByText('Панель',{exact:true}).isVisible());
+    api.api_label={error:'none'};
+    await page.reload();
+    await page.getByText(/На этом роутере нет своих паролей/).waitFor();
+    check('legacy label absent',await page.locator('#preview').isHidden() && await page.locator('#actions').isHidden());
+    api.api_label=labelData;
+    await page.reload();
+    await page.locator('#qrDoc svg').waitFor();
+    check('reprint with data',await page.locator('#printBtn').isVisible() && await page.locator('#preview').isVisible());
+    check('label shows both names',await page.locator('#lSsid').textContent()===labelData.ssid &&
+      await page.locator('#lSsid5').textContent()===labelData.ssid+'-5G');
+    check('panel and Wi-Fi passwords distinct',await page.locator('#lPanel').textContent()===labelData.user+' / '+labelData.pass &&
+      await page.locator('#lKey').textContent()===labelData.key && labelData.key!==labelData.pass);
     await page.goto(base+'/instruction');
     await page.waitForURL(base+'/instruction/');
     check('label landing page',page.url()===base+'/instruction/');

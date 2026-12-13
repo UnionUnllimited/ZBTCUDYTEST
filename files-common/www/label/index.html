@@ -18,6 +18,7 @@ html, body { background: #f2f2f7; font-family: Arial, Helvetica, sans-serif; col
 .screen { max-width: 520px; margin: 24px auto; padding: 0 16px; }
 .screen h1 { font-size: 20px; margin-bottom: 8px; }
 .screen p { font-size: 15px; line-height: 1.45; color: #3c3c43; margin-bottom: 14px; }
+.screen [hidden] { display: none !important; }
 .screen .actions { display: flex; gap: 10px; margin-top: 16px; }
 .screen button { font: inherit; font-size: 16px; font-weight: 600; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #000; color: #fff; }
 .screen button.sec { background: #e5e5ea; color: #000; }
@@ -80,7 +81,7 @@ body.bare .preview .label { zoom: 1; outline: 0; }
     </div>
   </div>
   <div class="actions" id="actions" hidden>
-    <button type="button" onclick="window.print()">Напечатать</button>
+    <button id="printBtn" type="button" hidden onclick="window.print()">Напечатать</button>
     <button type="button" class="sec" onclick="location.href='/cgi-bin/panel'">Панель</button>
   </div>
 </div>
@@ -119,12 +120,11 @@ body.bare .preview .label { zoom: 1; outline: 0; }
     g('lMac').innerHTML = d.mac ? 'MAC<br>' + d.mac.slice(0, 8) + '<br>' + d.mac.slice(9) : '';
     // Wi-Fi first: the instruction is on the router itself, so it opens
     // once the phone is on the router's Wi-Fi, even without internet.
-    // The code joins the 5 GHz network: phones are faster there; TVs and
-    // smart devices take the 2.4 GHz name by hand.
     // 2.4 GHz: every phone, TV and old tablet sees it; not all see 5 GHz.
     g('qrWifi').innerHTML = qrSvg('WIFI:T:WPA;S:' + esc(d.ssid) + ';P:' + esc(d.key) + ';;', 'M');
     g('qrDoc').innerHTML = qrSvg('http://' + ip + '/instruction', 'M');
     g('preview').hidden = false;
+    g('printBtn').hidden = false;
     g('actions').hidden = false;
     say('Проверьте данные и напечатайте. Наклейка клеится на дно роутера.');
     if (/[?&]print=1/.test(location.search)) {
@@ -153,7 +153,7 @@ body.bare .preview .label { zoom: 1; outline: 0; }
     .then(function (d) {
       if (d && d.ssid) { show(d); return; }
       if (d && d.error === 'login') {
-        say('Наклейку для этого роутера уже печатали. Чтобы напечатать ещё раз, войдите в панель (логин admin, пароль на наклейке) и откройте эту страницу снова. Если наклейки нет: подключите компьютер к роутеру кабелем, зажмите на роутере Reset на 3 секунды, дождитесь перезагрузки и обновите эту страницу.');
+        say('Для повторной печати войдите в панель с действующими данными и снова откройте эту страницу. Если войти не получается, обратитесь в поддержку. Удержание Reset от 3 секунд сбросит настройки Wi-Fi, панели и подключения к провайдеру.');
         g('actions').hidden = false;
         return;
       }
