@@ -311,6 +311,118 @@ migrated=0; check migration "$(migrate | head -n1)" titan.main.sub_url=fixture
 migrated=1; check migrated "$(migrate)" ''
 ''')
 
+# Run the actual first-boot decision together with the protected settings.
+# With any single sign of a previous installation, none of those fields may change.
+password = section(install, 'if [ "$FRESH" = 1 ] && [ "$PANEL_PASS"', '# ── Адрес манифеста')
+network = section(install, 'if [ "$FRESH" = 0 ]; then\nstep "[6/8]', 'rm -f /www/cgi-bin/atl_netstatus')
+wizard = section(install, 'if [ "$FRESH" = 0 ] && [ -z "$(uci -q get atl_panel.main.setup_done', '# ── Маркер установки')
+run(r'''
+step(){ :; }
+info(){ :; }
+ok(){ :; }
+uci(){
+    case "$2" in
+      get) case "$3" in
+         atl_panel.main.ota_url) if [ "$sign" = ota ]; then echo configured; fi;;
+         atl_panel.main.pass) if [ "$sign" = password ]; then echo custom; else echo admin; fi;;
+         network.lan.ipaddr) echo 192.0.2.45;;
+         atl_panel.main.setup_done) printf '%s' "$done_flag";;
+         wireless.radio1.type) echo mac80211;;
+         wireless.default_radio*) return 1;;
+      esac;;
+      set) echo "$3";;
+    esac
+}
+configure(){
+    PANEL_PASS=example01; WIFI_KEY=example02; WIFI_SSID_24=Titan-TEST; WIFI_SSID_5=Titan-TEST-5G
+    LAN_IP=192.0.2.1; LAN_MASK=255.255.255.0
+''' + localize(detect + password + network + wizard) + r'''
+}
+sign=new; done_flag=''
+new_settings="$(configure)"
+for setting in atl_panel.main.pass=example01 wireless.default_radio0.ssid=Titan-TEST \
+        wireless.default_radio1.ssid=Titan-TEST-5G wireless.default_radio0.key=example02 \
+        wireless.default_radio1.key=example02 network.lan.ipaddr=192.0.2.1; do
+    check "first-boot-$setting" "$(printf '%s\n' "$new_settings" | grep -Fxc "$setting")" 1
+done
+check wizard-needed "$(printf '%s\n' "$new_settings" | grep -c 'setup_done')" 0
+for sign in ota password marker legacy hostkey; do
+    case "$sign" in
+      marker) echo yes > ./etc/titan_installed;;
+      legacy) echo legacy > ./etc/config/passwall;;
+      hostkey) echo fixture > ./etc/dropbear/dropbear_mock_host_key;;
+    esac
+    done_flag=''
+    check "preserve-$sign" "$(configure)" 'atl_panel.main.setup_done=1'
+    for done_flag in 0 1; do
+        check "keep-wizard-$sign-$done_flag" "$(configure)" ''
+    done
+    case "$sign" in
+      marker) unlink ./etc/titan_installed;;
+      legacy) unlink ./etc/config/passwall;;
+      hostkey) unlink ./etc/dropbear/dropbear_mock_host_key;;
+    esac
+done
+''')
+
+# The message a user sees must reflect the most pressing issue.
+hero = section(panel, 'HERO_CLASS="ok"; HERO_TITLE=', 'ES_VPN_SHORT=')
+run(r'''
+status(){
+    WAN_HAS_IP=$1; LINE_DOWN=$2; SUB_UNPAID=$3; FAIL_OPEN=$4; NODES_UNKNOWN=$5; NODES_DOWN=$6
+    BYPASS_DOT=$7; YT_DOT=$8; DC_DOT=$9; SUB_EXPIRE_TXT=''
+''' + hero + r'''
+    echo "$HERO_CLASS $HERO_TITLE"
+}
+check cable-first "$(status 0 0 1 1 1 1 ok warn warn)" 'bad Нет интернета'
+check line-first "$(status 1 1 1 1 1 1 ok warn warn)" 'bad Нет интернета'
+check unpaid "$(status 1 0 1 1 1 1 ok warn warn)" 'bad Подписка не оплачена'
+check recovering "$(status 1 0 0 1 1 1 ok warn warn)" 'warn VPN временно не работает'
+check measurements-pending "$(status 1 0 0 0 1 1 ok warn warn)" 'warn Проверяем серверы VPN'
+check unreachable "$(status 1 0 0 0 0 1 ok warn warn)" 'warn Серверы VPN не отвечают'
+check disabled "$(status 1 0 0 0 1 1 off warn warn)" 'warn VPN выключен'
+check youtube "$(status 1 0 0 0 0 0 ok warn ok)" 'warn Настраиваем YouTube и Discord'
+check discord "$(status 1 0 0 0 0 0 ok ok warn)" 'warn Настраиваем YouTube и Discord'
+check online "$(status 1 0 0 0 0 0 ok ok ok)" 'ok Всё работает'
+''')
+
+# Stop at the branch boundary, before any reset operations. A press alone does nothing.
+button = read('etc/hotplug.d/button/00-atlanta')
+decision = section(button, '[ "$BUTTON" = "reset"', 'logger -t titan "СБРОС')
+run(r'''
+sleep(){ :; }
+reboot(){ echo restart; }
+press(){
+    BUTTON=$1; ACTION=$2; SEEN=$3
+''' + decision + r'''
+    echo reset
+}
+check other-key "$(press wps released 5)" ''
+check held "$(press reset pressed 5)" ''
+check short-press "$(press reset released 0)" restart
+check two-seconds "$(press reset released 2)" restart
+check three-seconds "$(press reset released 3)" reset
+check long-press "$(press reset released 10)" reset
+''')
+
+# The wrapper distinguishes a saved subscription awaiting retry from a save error.
+wrapper = read('usr/bin/apply_sub.sh').replace('/usr/bin/titan sub', 'fake_sub')
+run(r'''
+fake_sub(){ echo "$1"; return "$result"; }
+apply(){
+''' + wrapper + r'''
+}
+report(){ (apply "$1"); echo "rc=$?"; }
+link='https://example.invalid/fixture'
+result=0
+check missing-url "$(report '')" "$(printf 'ERROR: no URL\nrc=1')"
+check applied "$(report "$link")" "$(printf 'OK\nrc=0')"
+result=1
+check pending "$(report "$link")" "$(printf 'SAVED, waiting for retry\nrc=1')"
+result=2
+check write-failure "$(report "$link")" "$(printf 'ERROR: could not save subscription\nrc=1')"
+''')
+
 # Execute the version and integrity gates without running any updater.
 control = section(ota, 'NEW_VER="$(jget', '# ── Место под образ')
 control = control.replace('/tmp/sysinfo/board_name', './board').replace('/sys/class/net/br-lan/address', './address')

@@ -1,18 +1,16 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Titan Router — Инструкция</title>
+<title>Titan Router — подключение и настройка</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <script>
-(function(){try{var t=localStorage.getItem('atlTheme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();
+try {
+  if (localStorage.getItem('atlTheme') === 'dark') document.documentElement.dataset.theme = 'dark';
+} catch (e) {}
 </script>
 <style>
-/* Оформление инструкции. Та же система, что в панели роутера и в
-   мини-аппе Titan: глубина тоном, один плоский акцент, строки
-   группами, Rubik. Клиент открывает инструкцию кнопкой из панели,
-   и переход не должен выглядеть уходом на чужой сайт. */
 @font-face{
   font-family:'Rubik';font-style:normal;font-weight:300 900;font-display:swap;
   src:url('/fonts/rubik-cyrillic.woff2') format('woff2');
@@ -31,7 +29,7 @@
   --bg:#0E1116;--s1:#1C2128;--s2:#252B34;--s3:#2E353F;
   --b1:rgba(228,232,237,.08);--b2:rgba(228,232,237,.16);
   --txt:#E4E8ED;--mut:#A8B0BA;--dim:#828895;
-  --acc:#2E6BD6;--acc-on:#5888DB;--acc2:#3FB6D9;--acc-dim:rgba(46,107,214,.18);
+  --acc:#2E6BD6;--acc-on:#91B7FF;--acc2:#3FB6D9;--acc-dim:rgba(46,107,214,.18);
   --on-acc:#FFFFFF;
   --grad:linear-gradient(102deg,#2E6BD6 0%,#3663D7 58%,#5A5DD6 100%);
   --ok:#3DD6A0;--ok-dim:rgba(61,214,160,.13);
@@ -49,192 +47,103 @@
   --grad:linear-gradient(102deg,#2E6BD6 0%,#3663D7 58%,#5A5DD6 100%);
   --ok:#128A62;--ok-dim:rgba(18,138,98,.11);
   --bad:#C0435A;--bad-dim:rgba(192,67,90,.10);
-  --warn:#9A6B0E;--warn-dim:rgba(154,107,14,.11);
+  --warn:#794E00;--warn-dim:rgba(154,107,14,.11);
   --edge:0 1px 2px rgba(14,17,22,.06);
 }
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html{scroll-behavior:smooth;scroll-padding-top:calc(var(--topbar-h) + 12px)}
-body{
-  background:var(--bg);color:var(--txt);min-height:100vh;padding-top:var(--topbar-h);
-  font:15px/1.6 'Rubik',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+*{box-sizing:border-box}
+html{scroll-padding-top:76px;color-scheme:light}
+[data-theme="dark"]{color-scheme:dark}
+body{margin:0;color:var(--txt);background:var(--bg);font:16px/1.53 Rubik,system-ui,sans-serif;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+a{color:var(--acc-on);text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--acc-on);outline-offset:3px}
+svg{display:block;flex-shrink:0;width:21px;height:21px}
+.sprite{width:0;height:0;position:absolute}
+header{background:var(--s1);position:sticky;z-index:2;top:0;border-bottom:1px solid var(--b1)}
+.bar,main{max-width:780px;padding:0 18px;margin:0 auto}
+.bar,.brand,.bar a,.bar button,.button,h2,.notice,.jump{display:flex;align-items:center}
+.bar{min-height:60px;gap:12px}
+.brand{font-weight:650;letter-spacing:-.3px;margin-right:auto;gap:9px}
+.bar a,.bar button,.button,.jump{justify-content:center;gap:7px;min-height:44px;font:inherit;font-weight:550;cursor:pointer;text-decoration:none}
+.bar a,.bar button{font-size:14px;color:var(--acc-on)}
+.bar button{background:var(--s2);color:var(--txt);border:0;border-radius:50%;width:40px;min-height:40px;flex-shrink:0}
+.bar svg{width:18px;height:18px}
+main{padding-bottom:72px}
+h1,h2,h3,p,ul,ol{margin:0}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.16;letter-spacing:-.75px}
+h2{gap:10px;font-size:22px;letter-spacing:-.45px;line-height:1.25;margin:0 0 14px}
+h2 svg{color:var(--acc-on);width:23px;height:23px}
+h3{font-size:17px;line-height:1.35;letter-spacing:-.2px;margin-bottom:7px}
+section,nav{margin-top:36px}
+#quickstart{margin-top:26px}
+.eyebrow{font-size:12px;font-weight:650;color:var(--acc-on);letter-spacing:1.7px;text-transform:uppercase;margin-bottom:7px}
+.card,details{background:var(--s1);box-shadow:var(--edge);border-radius:var(--r);margin-top:10px}
+.card{padding:18px 20px}
+p,li,.answer,.hint{color:var(--mut);font-size:15px}
+p+p,li+li{margin-top:9px}
+ul,ol{padding-left:21px}
+li::marker{font-weight:600;color:var(--acc-on)}
+b,strong{color:var(--txt);font-weight:600}
+.steps{padding:0;list-style:none;counter-reset:step}
+.steps li{display:flex;gap:14px;align-items:flex-start}
+.steps li+li{border-top:1px solid var(--b1);margin-top:15px;padding-top:15px}
+.steps li::before{counter-increment:step;content:counter(step);flex:0 0 30px;height:30px;font-weight:650;background:var(--acc-dim);color:var(--acc-on);border-radius:50%;display:grid;place-items:center}
+.steps li>div,.notice>div{min-width:0}
+.steps strong{display:block;margin:2px 0 4px;font-size:16px}
+.button{background:var(--grad);color:var(--on-acc);padding:11px 16px;border-radius:var(--rs);margin-top:16px;text-align:center}
+.button:hover{filter:brightness(.95)}
+.hint,.jump{margin-top:12px;text-align:center;font-size:14px}
+.jump{margin:4px 0 -7px}
+.notice{align-items:flex-start;gap:10px;background:var(--acc-dim);color:var(--txt);padding:14px 16px;border-radius:var(--rs);font-size:14px;margin-top:12px}
+.notice svg{margin-top:1px;color:var(--acc-on);width:19px;height:19px}
+.warn{background:var(--warn-dim);color:var(--warn)}
+.warn svg,.warn b{color:var(--warn)}
+.toc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.toc a{display:flex;gap:7px;align-items:center;justify-content:space-between;border-radius:12px;background:var(--s1);box-shadow:var(--edge);color:var(--txt);padding:11px 13px;font-size:14px;font-weight:500;min-height:46px;text-decoration:none}
+.toc a:hover{background:var(--s2)}
+.toc svg{width:15px;height:15px;color:var(--acc-on)}
+details{overflow:hidden}
+summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:15px;font-weight:550;min-height:50px;padding:14px 18px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:0 0 8px;height:8px;transform:rotate(45deg);border-right:2px solid var(--acc-on);border-bottom:2px solid var(--acc-on);margin:0 4px 5px}
+details[open] summary::after{transform:rotate(225deg);margin:5px 4px 0 0}
+summary:focus-visible{outline-offset:-4px}
+.answer{padding:0 18px 17px}
+@media(max-width:600px){
+  .bar,main{padding-left:14px;padding-right:14px}
+  .bar{gap:13px;min-height:56px}
+  .brand{gap:7px;font-size:15px}
+  .card{padding:16px}
+  .toc{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toc a{font-size:13px;padding:10px 11px}
+  .steps li{gap:10px}
+  .steps li::before{flex-basis:26px;height:26px}
+  h2{font-size:20px}
 }
-body::before{
-  content:'';position:fixed;inset:0 0 auto 0;height:280px;pointer-events:none;z-index:0;
-  background:radial-gradient(100% 100% at 50% 0%,rgba(46,107,214,.12),transparent 68%);
+@media(max-width:365px){
+  .brand img,.bar a svg{display:none}
+  .bar{gap:9px}
+  .toc a{padding:9px}
 }
-[data-theme="light"] body::before{background:radial-gradient(100% 100% at 50% 0%,rgba(46,107,214,.08),transparent 68%)}
-.ic{width:20px;height:20px;flex:0 0 auto;display:block}
-
-/* ── Верхняя полоса ── */
-.topbar{
-  position:fixed;top:0;left:0;right:0;z-index:200;height:var(--topbar-h);
-  background:rgba(14,17,22,.82);
-  -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
-  border-bottom:1px solid var(--b1);
-  display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px;
-}
-[data-theme="light"] .topbar{background:rgba(238,241,245,.86)}
-/* Возврат — тональной кнопкой, а не обведённой: обводка делала её
-   похожей на поле ввода. */
-.topbar-back{
-  display:inline-flex;align-items:center;gap:7px;color:var(--acc-on);
-  font-size:14px;font-weight:600;text-decoration:none;
-  padding:8px 14px;border-radius:999px;border:0;background:var(--acc-dim);
-}
-.topbar-back .ic{width:17px;height:17px}
-.topbar-title{display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;font-weight:650;flex:1;white-space:nowrap}
-.topbar-title img{display:block;width:22px;height:22px}
-.topbar-theme{
-  background:var(--s2);border:0;border-radius:999px;color:var(--mut);
-  cursor:pointer;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
-}
-.topbar-theme .ic{width:18px;height:18px}
-
-/* ── Заставка страницы ── */
-.hero{position:relative;z-index:1;text-align:center;padding:40px 20px 26px}
-.hero-mark{display:block;margin:0 auto 16px;width:72px;height:72px}
-/* Слово разрядкой под знаком — подпись к знаку, а не второй
-   заголовок. Градиент живёт в самом знаке. */
-.hero-logo{font-size:14px;font-weight:600;letter-spacing:.32em;text-indent:.32em;color:var(--mut);line-height:1.1}
-.hero-sub{font-size:14px;color:var(--dim);margin:10px 0 24px}
-
-/* ── Оглавление ── */
-.toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;max-width:820px;margin:0 auto;padding:0 16px}
-.toc a{
-  display:flex;align-items:center;justify-content:center;
-  background:var(--s1);border:0;border-radius:var(--rs);box-shadow:var(--edge);
-  padding:10px 8px;font-size:12.5px;font-weight:600;color:var(--mut);
-  text-decoration:none;text-align:center;min-height:40px;transition:background .12s,color .12s;
-}
-.toc a:hover{background:var(--s2);color:var(--txt)}
-
-.content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:28px 16px 90px}
-.section{margin-bottom:44px}
-/* Заголовок раздела — крупный и обычным цветом. Градиентный текст
-   стоял на каждом из семнадцати разделов подряд и переставал
-   что-либо выделять. */
-.section-title{font-size:21px;font-weight:700;letter-spacing:-.45px;margin-bottom:14px;display:flex;align-items:center;gap:11px}
-.section-title .ic{width:22px;height:22px;color:var(--acc-on)}
-.section-title span{color:var(--txt)}
-
-/* ── Карточки ── */
-.card{background:var(--s1);border:0;border-radius:var(--r);box-shadow:var(--edge);padding:16px 18px;margin-bottom:12px}
-.card h3{font-size:16px;font-weight:650;letter-spacing:-.25px;margin-bottom:10px;display:flex;align-items:center;gap:9px}
-.card h3 .ic{width:19px;height:19px;color:var(--acc-on)}
-.card p{color:var(--mut);font-size:14.5px;margin-bottom:10px}
-.card p:last-child{margin-bottom:0}
-.card ul{color:var(--mut);font-size:14.5px;padding-left:18px;line-height:1.8}
-.card ul li b{color:var(--txt);font-weight:600}
-
-/* ── Шаги ── */
-.steps{counter-reset:step;padding:0;list-style:none}
-.steps li{display:flex;gap:13px;align-items:flex-start;padding:12px 0;position:relative;font-size:14.5px;color:var(--mut)}
-/* Разделитель на ::after, а не на ::before: ::before занят номером
-   шага, и два правила на одном псевдоэлементе гасят друг друга. */
-.steps li + li::after{content:'';position:absolute;top:0;left:39px;right:0;height:1px;background:var(--b1)}
-/* Номер тональный, а не градиентный: градиент на каждом из
-   тринадцати шагов спорил с кнопкой поддержки внизу страницы.
-   Рисуется счётчиком, как и раньше, — руками их не проставить. */
-.steps li::before{
-  counter-increment:step;content:counter(step);flex-shrink:0;
-  width:26px;height:26px;border-radius:50%;
-  background:var(--acc-dim);color:var(--acc-on);
-  font-weight:700;font-size:13px;
-  display:flex;align-items:center;justify-content:center;margin-top:1px;
-}
-.steps li b{color:var(--txt);font-weight:600}
-
-/* ── Врезки ── */
-.tip,.warn-box,.info-box{display:flex;gap:11px;border-radius:var(--rs);padding:13px 15px;margin:12px 0;font-size:13.5px;line-height:1.5;border:0}
-.tip .ic,.warn-box .ic,.info-box .ic{margin-top:1px}
-.tip{background:var(--ok-dim);color:var(--ok)}
-.warn-box{background:var(--warn-dim);color:var(--warn)}
-.info-box{background:var(--s2);color:var(--mut)}
-.info-box .ic{color:var(--acc-on)}
-
-/* ── Данные сети ── */
-.wifi-box{background:var(--s2);border:0;border-radius:var(--rs);padding:14px 18px;margin:12px 0}
-.wifi-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;position:relative;font-size:14.5px}
-.wifi-row + .wifi-row::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:var(--b1)}
-.wifi-key{color:var(--mut)}
-.wifi-val{font-weight:500;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px}
-
-/* ── Метки ── */
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.chip{display:inline-flex;align-items:center;gap:7px;background:var(--s2);border:0;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:600;color:var(--mut)}
-.dot-g{width:7px;height:7px;border-radius:50%;background:var(--ok)}
-.dot-r{width:7px;height:7px;border-radius:50%;background:var(--bad)}
-
-/* ── Вопросы ── */
-.faq{border:0;border-radius:var(--rs);overflow:hidden;margin-bottom:8px;background:var(--s1);box-shadow:var(--edge)}
-.faq summary{cursor:pointer;padding:14px 17px;font-size:15px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px}
-.faq summary::-webkit-details-marker{display:none}
-.faq summary::after{content:'';margin-left:auto;width:8px;height:8px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .2s}
-.faq[open] summary::after{transform:rotate(45deg)}
-.faq-body{padding:0 17px 15px;font-size:14.5px;color:var(--mut);border-top:0;background:none;line-height:1.6}
-.faq-body b{color:var(--txt);font-weight:600}
-
-.divider{height:1px;background:var(--b1);margin:32px 0}
-
-/* ── Поддержка ── */
-.support-btn{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:var(--rs);font-size:15px;font-weight:650;text-decoration:none;margin:6px}
-.support-btn.primary{background:var(--grad);color:var(--on-acc);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 8px 22px -14px rgba(46,107,214,.85)}
-.support-btn.secondary{background:var(--acc-dim);border:0;color:var(--acc-on)}
-
-/* ── Способы подключения ── */
-.conn-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 4px}
-@media(max-width:520px){.conn-grid{grid-template-columns:1fr}}
-.conn-card{background:var(--s2);border:0;border-radius:var(--rs);padding:14px 16px}
-.conn-card .conn-h{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:600;color:var(--txt);margin-bottom:6px}
-.conn-card .conn-h .ic{width:18px;height:18px;color:var(--acc)}
-.conn-card p{font-size:13.5px;color:var(--mut);margin:0}
-
-/* ── Варианты ── */
-.opt{display:flex;gap:13px;align-items:flex-start;padding:13px 0;position:relative}
-.opt + .opt::before{content:'';position:absolute;top:0;left:39px;right:0;height:1px;background:var(--b1)}
-.opt-num{
-  flex-shrink:0;width:26px;height:26px;border-radius:50%;
-  background:var(--acc-dim);border:0;color:var(--acc-on);font-weight:700;font-size:13px;
-  display:flex;align-items:center;justify-content:center;margin-top:1px;
-}
-.opt-body{font-size:14.5px;color:var(--mut)}
-.opt-body b{color:var(--txt);font-weight:600}
-
-@media (prefers-reduced-motion: reduce){
-  html{scroll-behavior:auto}
-  .faq summary::after{transition:none}
+@media print{
+  header,nav,.jump,.bar button{display:none}
+  body{background:white;color:black}
+  .card,details{break-inside:avoid}
 }
 </style>
 </head>
 <body>
-<!-- Набор значков. Свой и один на всю панель: смешивать эмодзи с
-     обводкой нельзя, а тянуть чужой шрифт значков — значит поставить
-     экран клиента в зависимость от чужого адреса, который из России
-     может и не ответить. Эмодзи вдобавок рисует система, и один и тот
-     же значок на телефоне, в Windows и в Linux выглядит по-разному.
-     Все нарисованы по одной сетке 24x24, обводка 2, концы скруглены —
-     тот же набор и та же сетка, что в мини-аппе Titan. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<svg class="sprite" width="0" height="0" aria-hidden="true"><defs>
 <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.2 2.4 3.4 5.5 3.4 8.8s-1.2 6.4-3.4 8.8c-2.2-2.4-3.4-5.5-3.4-8.8S9.8 5.6 12 3.2z"/></symbol>
 <symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 9.4a11 11 0 0 1 15.6 0"/><path d="M7.4 12.8a6.5 6.5 0 0 1 9.2 0"/><path d="M10.6 16.2a2 2 0 0 1 2.8 0"/><path d="M12 19.4h.01"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 19 6v5.8c0 4.4-2.9 7.8-7 9-4.1-1.2-7-4.6-7-9V6z"/><path d="M9.2 12.2 11.3 14.3 15 10.6"/></symbol>
 <symbol id="i-router" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="8" rx="2.5"/><path d="M7 17h.01M10.5 17h.01"/><path d="M12 13V9"/><path d="M8.5 5.5 12 9l3.5-3.5"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.2 14.6a1.6 1.6 0 0 0 .32 1.76l.06.06a1.9 1.9 0 1 1-2.7 2.7l-.05-.06a1.6 1.6 0 0 0-1.77-.32 1.6 1.6 0 0 0-.97 1.46v.17a1.9 1.9 0 1 1-3.8 0v-.09a1.6 1.6 0 0 0-1.04-1.46 1.6 1.6 0 0 0-1.77.32l-.05.06a1.9 1.9 0 1 1-2.7-2.7l.06-.06a1.6 1.6 0 0 0 .32-1.77 1.6 1.6 0 0 0-1.46-.97H3.4a1.9 1.9 0 1 1 0-3.8h.09a1.6 1.6 0 0 0 1.46-1.04 1.6 1.6 0 0 0-.32-1.77l-.06-.05a1.9 1.9 0 1 1 2.7-2.7l.05.06a1.6 1.6 0 0 0 1.77.32h.08a1.6 1.6 0 0 0 .97-1.46V3.4a1.9 1.9 0 1 1 3.8 0v.09a1.6 1.6 0 0 0 .97 1.46 1.6 1.6 0 0 0 1.77-.32l.05-.06a1.9 1.9 0 1 1 2.7 2.7l-.06.05a1.6 1.6 0 0 0-.32 1.77v.08a1.6 1.6 0 0 0 1.46.97h.17a1.9 1.9 0 1 1 0 3.8h-.09a1.6 1.6 0 0 0-1.46.97z"/></symbol>
 <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="M7.8 10.3 12 14.5l4.2-4.2"/><path d="M4.5 19.5h15"/></symbol>
-<symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14.5v-11"/><path d="M7.8 7.7 12 3.5l4.2 4.2"/><path d="M4.5 19.5h15"/></symbol>
-<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5 9.5 17.5 19.5 7"/></symbol>
-<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 <symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v8"/><path d="M6.7 7.2a7.8 7.8 0 1 0 10.6 0"/></symbol>
-<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4v5.2h-5.2"/></symbol>
-<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11.5" height="11.5" rx="2.5"/><path d="M15 5.5a2.5 2.5 0 0 0-2.5-2.5h-6A2.5 2.5 0 0 0 4 5.5v6A2.5 2.5 0 0 0 6.5 14"/></symbol>
 <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
-<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 12S5.6 5.8 12 5.8 21.8 12 21.8 12 18.4 18.2 12 18.2 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
-<symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 6.1A9.8 9.8 0 0 1 12 5.8c6.4 0 9.8 6.2 9.8 6.2a17 17 0 0 1-3 3.9"/><path d="M6.4 8.2A17 17 0 0 0 2.2 12S5.6 18.2 12 18.2c1.4 0 2.6-.3 3.7-.8"/><path d="M4 4l16 16"/></symbol>
 <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.8l8.5 6.7v8.2a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8z"/><path d="M9.5 20.5v-7h5v7"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
-<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M12 7.2V12l3.2 2"/></symbol>
 <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 17.5a9 9 0 1 1 16.8 0"/><path d="M12 13.5 16 9.8"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="6.6"/><path d="M15.6 15.6 20.5 20.5"/></symbol>
 <symbol id="i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.8h19M6.5 15h3"/></symbol>
@@ -243,535 +152,346 @@ body::before{
 <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M12 7.6v5M12 16.2h.01"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.4M12 7.8h.01"/></symbol>
 <symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
-<symbol id="i-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 9.5 12 16l6.5-6.5"/></symbol>
-<symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
 <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 2.5 4.5 13.6h6.3l-.9 7.9 8.7-11.1h-6.3z"/></symbol>
 <symbol id="i-device" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c0-4.1 3.4-7 7.5-7s7.5 2.9 7.5 7"/></symbol>
-<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H15"/><path d="M10 16.5 14.5 12 10 7.5"/><path d="M14.5 12h-11"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.8 8.8 0 0 1 9.8 3.5a8.8 8.8 0 1 0 10.7 10.7z"/></symbol>
 <symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5 15 9"/><path d="M17 3.5v3M20.5 7h-3M13.5 4.5l1.5 1.5M20 12.5 18.5 14"/></symbol>
 </defs></svg>
-<div class="topbar">
-  <a class="topbar-back" href="/cgi-bin/panel"><svg class="ic"><use href="#i-chev-l"/></svg>Панель</a>
-  <span class="topbar-title"><img src="/logo.png" width="22" height="22" alt="">Инструкция</span>
-  <button class="topbar-theme" id="themeBtn" onclick="toggleTheme()" aria-label="Тема"><svg class="ic"><use href="#i-moon"/></svg></button>
-</div>
-<div class="hero">
-  <img class="hero-mark" src="/logo.png" width="72" height="72" alt="">
-  <div class="hero-logo">TITAN ROUTER</div>
-  <div class="hero-sub">Подключение · Настройка · Решение проблем</div>
-  <nav class="toc">
-    <a href="#quickstart">Старт</a>
-    <a href="#mac">Привязка MAC</a>
-    <a href="#wifi">Wi-Fi</a>
-    <a href="#panel">Панель</a>
-    <a href="#wizard">Первая настройка</a>
-    <a href="#status">Статусы</a>
-    <a href="#diag">Диагностика</a>
-    <a href="#internet">Интернет</a>
-    <a href="#vpn">VPN</a>
-    <a href="#youtube">YouTube и Discord</a>
-    <a href="#devices">Устройства</a>
-    <a href="#guest">Гостевая/дети</a>
-    <a href="#traffic">Трафик</a>
-    <a href="#access">Доступ</a>
-    <a href="#problems">Проблемы</a>
-    <a href="#subscription">Подписка</a>
-    <a href="#faq">FAQ</a>
-    <a href="#reset">Reset</a>
-    <a href="#support">Поддержка</a>
+  <header>
+    <div class="bar">
+      <div class="brand"><img src="/logo.png" width="27" height="27" alt="">Titan Router</div>
+      <a href="/cgi-bin/panel">Панель</a>
+      <a href="#contents"><svg aria-hidden="true"><use href="#i-menu"/></svg>Разделы</a>
+      <button id="themeBtn" type="button" aria-label="Тёмная тема" aria-pressed="false" onclick="toggleTheme()"><svg aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </div>
+  </header>
+  <main>
+  <section id="quickstart" aria-labelledby="heading-quickstart">
+    <div class="eyebrow">Быстрый старт</div>
+    <h1 id="heading-quickstart">Как подключить Titan</h1>
+    <div class="card">
+      <ol class="steps">
+        <li><div><strong>Включите роутер</strong>В порт <b>WAN</b> на Titan вставьте кабель провайдера или кабель от порта <b>LAN</b> другого роутера. Подключите питание.</div></li>
+        <li><div><strong>Подключитесь к Titan</strong>Сканируйте QR-код <b>Wi-Fi</b> или введите имя сети и пароль с наклейки. Для подключения по кабелю используйте порт <b>LAN</b>.</div></li>
+        <li><div><strong>Войдите в панель</strong>Второй QR-код открывает эту инструкцию. Для первого входа нужны логин <b>admin</b> и отдельный <b>пароль панели</b> с наклейки.</div></li>
+      </ol>
+      <a class="button" href="/cgi-bin/panel">Открыть панель<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <p class="hint">Заводской адрес — <b>http://192.168.14.1/</b></p>
+      <p>Если мастер показывает «Интернет подключён», нажмите <b>«Готово»</b>. На новом роутере с наклейкой названия сетей и пароли можно оставить без изменений.</p>
+      <a class="jump" href="#mac">Интернет не появился</a>
+    </div>
+    <p class="hint">Уже меняли настройки? Используйте свои данные. <a href="#problems">Если не удаётся войти</a></p>
+  </section>
+
+  <nav id="contents" aria-labelledby="topics">
+    <h2 id="topics"><svg aria-hidden="true"><use href="#i-book"/></svg>Разделы инструкции</h2>
+    <div class="toc">
+      <a href="#quickstart">Быстрый старт<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#mac">Нет интернета<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#wifi">Wi-Fi<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#panel">Панель<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#wizard">Первая настройка<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#status">Статусы<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#diag">Диагностика<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#internet">Провайдер<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#vpn">VPN<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#youtube">YouTube и Discord<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#devices">Устройства<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#guest">Гостевая сеть<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#traffic">Трафик<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#access">Пароль панели<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#subscription">Подписка<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#update">Обновление<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#problems">Решение проблем<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#faq">Частые вопросы<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#reset">Кнопка Reset<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+      <a href="#support">Поддержка<svg aria-hidden="true"><use href="#i-chev-r"/></svg></a>
+    </div>
   </nav>
-</div>
-<div class="content">
 
-<div class="section" id="quickstart">
-  <div class="section-title"><svg class="ic"><use href="#i-bolt"/></svg><span>Быстрый старт</span></div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-globe"/></svg>Шаг 1. Кабель провайдера</h3>
-    <p>Вставьте кабель, который провайдер завёл в квартиру, в порт <b>WAN</b> на задней стороне роутера. Он подписан WAN и обычно отличается цветом. Остальные порты нужны для компьютеров и телевизоров.</p>
-    <div class="info-box"><div><svg class="ic"><use href="#i-info"/></svg></div><div>У провайдера своя коробка (оптоволокно, модем) или интернет не появился? Подключите Titan <a href="#mac" style="color:var(--acc);font-weight:600">через старый роутер</a>: это работает почти всегда и ничего не нужно настраивать.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-device"/></svg>Шаг 2. Подключитесь к Wi-Fi</h3>
-    <p>Наведите камеру телефона на QR-код <b>Wi-Fi</b> на наклейке снизу роутера и нажмите «Подключиться». Или выберите сеть вручную: название и пароль напечатаны там же.</p>
-    <p>Сетей две: <b>Titan-XXXX</b> работает с любыми устройствами и бьёт дальше, <b>Titan-XXXX-5G</b> быстрее рядом с роутером. Пароль у них один.</p>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Компьютер без Wi-Fi подключите кабелем в любой порт роутера, кроме WAN.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-shield"/></svg>Шаг 3. Откройте настройки</h3>
-    <p>Наведите камеру на второй QR-код на наклейке или введите в <b>адресной строке</b> браузера <b>192.168.14.1</b>. Логин <b>admin</b>, пароль напечатан на наклейке.</p>
-    <p>Откроется экран первой настройки. Он сам покажет, есть ли интернет, и подскажет, что делать, если его нет. Если интернет есть, нажмите <b>«Готово»</b>: название и пароль Wi-Fi можно оставить как на наклейке.</p>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Если на телефоне включено приложение VPN, выключите его: с ним страница роутера не откроется. С роутером Titan оно больше не нужно.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-lock"/></svg>Шаг 4. Готово</h3>
-    <p>На главной странице крупно написано, всё ли в порядке. «Всё работает» значит, что заблокированные сайты, YouTube и Discord уже открываются на всех устройствах. Больше ничего настраивать не нужно.</p>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Рядом с каждой строкой в панели есть кнопка <b>«?»</b>: она коротко объясняет, что это и что делать, если что-то не работает.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="mac">
-  <div class="section-title"><svg class="ic"><use href="#i-router"/></svg><span>Нет интернета после подключения</span></div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-check"/></svg>Что сделать</h3>
-    <div class="opt">
-      <div class="opt-num">1</div>
-      <div class="opt-body"><b>Проверьте кабель.</b> Кабель провайдера должен быть в порту <b>WAN</b>. Экран первой настройки и главная страница пишут, если он не вставлен.</div>
+  <section id="mac" aria-labelledby="heading-mac">
+    <h2 id="heading-mac"><svg aria-hidden="true"><use href="#i-router"/></svg>Нет интернета после подключения</h2>
+    <div class="card">
+      <h3>Проверьте, где пропала связь</h3>
+      <p>Откройте обычный сайт на двух устройствах в сети Titan. На телефоне временно отключите мобильные данные, чтобы проверить именно Wi-Fi. Если сбой только на одном устройстве, начните с <a href="#devices">его настроек</a>.</p>
+      <p>Если не работает вся сеть, проверьте питание и кабель в порту <b>WAN</b>. Откройте <a href="/cgi-bin/panel">панель</a> и нажмите <b>«Интернет»</b>. Если при подключении к провайдеру нужен логин, уточните тип подключения в договоре.</p>
     </div>
-    <div class="opt">
-      <div class="opt-num">2</div>
-      <div class="opt-body"><b>Логин и пароль из договора.</b> Некоторые провайдеры (часто Ростелеком, Дом.ру, ТТК) пускают в интернет только по логину и паролю. Если они есть в договоре, введите их на экране первой настройки: «Ввести логин и пароль».</div>
+    <div class="card" id="old-router">
+      <h3>Через работающий роутер или модем</h3>
+      <ol>
+        <li>Оставьте кабель провайдера в старом роутере. Убедитесь, что через него открываются сайты.</li>
+        <li>Соедините кабелем свободный <b>LAN</b> старого роутера и <b>WAN</b> Titan.</li>
+        <li>Подключитесь к Wi-Fi Titan. На новом устройстве оставьте <b>DHCP</b>. Если уже вводили данные PPPoE, перед сменой режима сохраните их и выберите DHCP в <a href="#internet">настройках провайдера</a>.</li>
+        <li>Подождите минуту и проверьте подключение. Если мастер сообщает о совпадении адресов двух роутеров, обратитесь в <a href="#support">поддержку</a>.</li>
+      </ol>
     </div>
-    <div class="opt">
-      <div class="opt-num">3</div>
-      <div class="opt-body"><b>Подключите через старый роутер.</b> Подходит, если договора нет под рукой, у провайдера своя коробка (оптоволокно, ADSL-модем) или провайдер помнит старый роутер.
-        <ol class="steps" style="margin-top:8px">
-          <li>Верните старый роутер или коробку провайдера на место: кабель провайдера снова в неё, как было раньше</li>
-          <li>Возьмите сетевой кабель (обычно лежит в коробке с роутером). Один конец вставьте в любой свободный порт старого роутера, кроме WAN, другой в порт <b>WAN</b> роутера Titan</li>
-          <li>Подождите минуту: интернет появится сам, настраивать ничего не нужно</li>
-        </ol>
-        Скорость может быть немного ниже, чем напрямую. Телефоны и телевизоры подключайте к сети <b>Titan</b>: в сети старого роутера VPN не работает.</div>
+    <div class="card">
+      <h3>Если провайдер привязал подключение к MAC-адресу</h3>
+      <p>Уточните у провайдера, нужна ли привязка. Попросите зарегистрировать новый роутер по адресу его порта <b>WAN</b>. В шапке панели указан MAC домашней сети Titan для поддержки. Эти два адреса могут отличаться.</p>
+      <p>Если провайдер просит точный адрес WAN, уточните его в поддержке для вашей модели. Сброс настроек привязку у провайдера не изменит.</p>
     </div>
-    <div class="opt">
-      <div class="opt-num">4</div>
-      <div class="opt-body"><b>Позвоните провайдеру.</b> Некоторые провайдеры помнят MAC-адрес старого роутера и не пускают новый. Попросите перепривязать подключение на новый роутер: его MAC-адрес указан на наклейке и в шапке панели. После этого Titan можно подключить напрямую, без старого роутера.</div>
+  </section>
+
+  <section id="wifi" aria-labelledby="heading-wifi">
+    <h2 id="heading-wifi"><svg aria-hidden="true"><use href="#i-wifi"/></svg>Имя и пароль Wi-Fi</h2>
+    <div class="card">
+      <h3>Какую сеть выбрать</h3>
+      <p>На новом роутере <b>Titan-XXXX</b> — сеть 2,4 ГГц. Её удобно использовать в дальней комнате и для умных устройств. QR-код Wi-Fi на наклейке подключает именно к ней.</p>
+      <p><b>Titan-XXXX-5G</b> — сеть 5 ГГц. Рядом с роутером она обычно быстрее. Если телефон или телевизор её не видит, выберите 2,4 ГГц.</p>
     </div>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Не получилось — напишите в поддержку, указав MAC-адрес роутера. Мы подключимся к роутеру удалённо и поможем.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="wifi">
-  <div class="section-title"><svg class="ic"><use href="#i-wifi"/></svg><span>Подключение к Wi-Fi</span></div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-lock"/></svg>Данные для подключения</h3>
-    <p>У каждого роутера своё название сети (например, <b>Titan-K7QM</b>) и свой пароль. Они напечатаны на наклейке снизу роутера, там же QR-код <b>Wi-Fi</b>: наведите на него камеру телефона, и он подключится сам.</p>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Роутеры старых выпусков без наклейки: сеть <b>Titan-2.4</b> или <b>Titan-5</b>, пароль <b>11111118</b>. Его лучше сменить на экране первой настройки.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-device"/></svg>Телефон / 💻 Компьютер / 📺 ТВ</h3>
-    <ol class="steps">
-      <li>Откройте настройки Wi-Fi устройства</li>
-      <li>Выберите сеть роутера: её название на наклейке снизу</li>
-      <li>Введите пароль Wi-Fi с наклейки и нажмите «Подключить»</li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-lock"/></svg>Как задать название и пароль Wi-Fi</h3>
-    <ol class="steps">
-      <li>Главная страница панели → карточка <b>«Wi-Fi»</b></li>
-      <li>Название вводится латиницей, «Titan-» подставится само</li>
-      <li>Пароль — не короче 8 символов, латиницей</li>
-      <li>Нажмите <b>«Сохранить Wi-Fi»</b> и подключите устройства заново</li>
-    </ol>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Сетей две, с одним паролем: <b>Titan-XXXX</b> на 2,4 ГГц работает с любыми устройствами и бьёт дальше, <b>Titan-XXXX-5G</b> на 5 ГГц быстрее рядом с роутером. Старые телефоны и телевизоры видят только первую. Другой пароль для 5 ГГц можно задать в карточке «Wi-Fi».</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="panel">
-  <div class="section-title"><svg class="ic"><use href="#i-shield"/></svg><span>Панель управления</span></div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-globe"/></svg>Как открыть</h3>
-    <div class="wifi-box">
-      <div class="wifi-row"><span class="wifi-key">Адрес</span><span class="wifi-val">192.168.14.1</span></div>
-      <div class="wifi-row"><span class="wifi-key">или</span><span class="wifi-val">http://titan.lan</span></div>
-      <div class="wifi-row"><span class="wifi-key">Логин</span><span class="wifi-val">admin</span></div>
-      <div class="wifi-row"><span class="wifi-key">Пароль</span><span class="wifi-val">на наклейке снизу</span></div>
+    <div class="card">
+      <h3>Как изменить обе сети</h3>
+      <ol>
+        <li>На главной странице откройте <b>«Сеть» → «Wi-Fi»</b>. Проверьте оба имени перед сохранением. При совместной настройке вторая сеть получает окончание <b>-5G</b>.</li>
+        <li>Используйте латинские буквы и цифры. Полное имя каждой сети с префиксом и окончанием должно помещаться в 32 символа. В мастере первой настройки для вашей части имени доступно <b>до 23 символов</b>.</li>
+        <li>Введите <b>«Пароль для обеих сетей»</b>. Подойдут латинские буквы, цифры и знаки без пробелов, минимум 8 символов. Для отдельного пароля нажмите <b>«Другой пароль для 5 ГГц»</b>.</li>
+        <li>Нажмите <b>«Сохранить Wi-Fi»</b>. После перезапуска сетей заново подключите телефон, телевизор и другие устройства.</li>
+      </ol>
+      <div class="notice"><svg aria-hidden="true"><use href="#i-info"/></svg><div>QR-код и пароли на наклейке остаются заводскими. После смены данных используйте новые настройки.</div></div>
     </div>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Вводите адрес в строку браузера, а не в поиск, вместе с http://. Если на телефоне включено приложение VPN, выключите его: иначе страница роутера может не открыться.</div></div>
-  </div>
-  <div class="card">
-    <h3>🏠 Главная страница</h3>
-    <ul>
-      <li><b>Состояние</b> — интернет, VPN и сервер, YouTube, Discord, подписка. Зелёная точка — всё в порядке, жёлтая — идёт проверка, красная — нужна ваша помощь</li>
-      <li>Кнопки <b>«Продлить подписку»</b> и <b>«Найти обход заново»</b></li>
-      <li><b>Wi-Fi</b> — название и пароль сети</li>
-      <li><b>Сервер VPN</b> — выбор сервера, проверка серверов, выключение VPN</li>
-      <li><b>Устройства</b> — кто подключён и режим каждого устройства</li>
-      <li>В шапке — <b>MAC-адрес</b> (с копированием) и индикатор <b>VPN</b></li>
-    </ul>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Кнопка <b>«?»</b> рядом с карточкой или строкой открывает короткое объяснение.</div></div>
-  </div>
-  <div class="card">
-    <h3>☰ Боковое меню</h3>
-    <ul>
-      <li><b>Главная</b>, <b>Подписка</b>, <b>Поддержка</b>, <b>Инструкция</b></li>
-      <li><b>Перезапустить интернет</b> — переподключение к провайдеру (~10 сек)</li>
-      <li><b>Обновить подписку</b> — загрузить свежий список серверов сейчас, не дожидаясь автоматического обновления</li>
-      <li><b>Отключить / включить VPN</b></li>
-      <li><b>Обновить роутер</b> — установка новой версии прошивки; настройки, Wi-Fi и подписка сохраняются</li>
-      <li><b>Расширенные настройки</b> — подключение к провайдеру, гостевая сеть, пароль панели, обновление, трафик, диагностика</li>
-      <li><b>Первая настройка</b> — снова открыть экран первой настройки</li>
-      <li><b>Тёмная тема</b>, <b>Выйти</b></li>
-    </ul>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-device"/></svg>MAC-адрес</h3>
-    <p>Виден в шапке панели. Отдельная страница: <a href="http://titan.lan/my-mac/" style="color:var(--acc)">titan.lan/my-mac/</a>. Нажмите 📋, чтобы скопировать. MAC нужен при обращении в поддержку.</p>
-  </div>
-</div>
-<div class="divider"></div>
+  </section>
 
-<div class="section" id="wizard">
-  <div class="section-title"><svg class="ic"><use href="#i-wand"/></svg><span>Первая настройка</span></div>
-  <div class="card">
-    <h3>Один экран, и роутер готов</h3>
-    <p>Открывается сам при первом входе в панель и после сброса кнопкой Reset. Повторно: боковое меню, пункт <b>«Первая настройка»</b>.</p>
-    <ol class="steps">
-      <li><b>Интернет.</b> Экран сам показывает, есть ли интернет, и обновляется, пока вы подключаете кабели. Если интернета нет, там же подсказки: где порт WAN, куда ввести логин и пароль из договора и как подключить через старый роутер</li>
-      <li><b>Сеть Wi-Fi.</b> Можно оставить как на наклейке. Своё название и пароль задаются по ссылке «Задать своё название и пароль»</li>
-      <li><b>Пароль от этой страницы.</b> Можно оставить как на наклейке</li>
-      <li>Нажмите <b>«Готово»</b>. Если вы меняли Wi-Fi, он перезапустится: подключите телефон к сети с новым названием и паролем</li>
-    </ol>
-    <div class="info-box"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Настройку можно отложить: «Пропустить, настрою позже». Роутер работает и без неё.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="status">
-  <div class="section-title"><svg class="ic"><use href="#i-gauge"/></svg><span>Состояние и проверка</span></div>
-  <div class="card">
-    <h3>🟢 Карточка «Состояние» (главная страница)</h3>
-    <ul>
-      <li><b style="color:#27c97a">● Зелёная точка</b> — всё в порядке</li>
-      <li><b style="color:#e0a83c">● Жёлтая</b> — роутер сейчас что-то проверяет, например ищет обход для YouTube; ждать ничего не нужно</li>
-      <li><b style="color:#f04040">● Красная</b> — нужна ваша помощь: нажмите «?» в этой строке</li>
-    </ul>
-  </div>
-  <div class="card">
-    <h3>Строка индикаторов (в «Расширенных настройках»)</h3>
-    <div class="chips">
-      <span class="chip"><span class="dot-g"></span>IP</span>
-      <span class="chip"><span class="dot-g"></span>WAN</span>
-      <span class="chip"><span class="dot-g"></span>Интернет</span>
-      <span class="chip"><span class="dot-g"></span>YouTube</span>
-      <span class="chip"><span class="dot-g"></span>Telegram</span>
-      <span class="chip"><span class="dot-g"></span>ВКонтакте</span>
-      <span class="chip"><span class="dot-g"></span>ИИ</span>
-      <span class="chip"><span class="dot-g"></span>VPN</span>
+  <section id="panel" aria-labelledby="heading-panel">
+    <h2 id="heading-panel"><svg aria-hidden="true"><use href="#i-home"/></svg>Как открыть панель</h2>
+    <div class="card">
+      <p>Подключитесь к домашней сети Titan по Wi-Fi или кабелем. Введите в адресной строке браузера <b>http://192.168.14.1/</b> или <b>http://titan.lan/</b>. Панель и инструкция доступны в локальной сети даже без интернета.</p>
+      <p>После смены адреса роутера используйте новый адрес. Если телефон предлагает перейти на мобильную сеть, останьтесь в сети Wi-Fi.</p>
+      <p>При первом входе на роутере с наклейкой используйте <b>admin</b> и пароль панели. Если роутер уже настроен, введите действующие логин и пароль. Для старого устройства без наклейки посмотрите вкладыш своей модели или обратитесь в поддержку.</p>
+      <a class="button" href="/cgi-bin/panel">Открыть панель</a>
     </div>
-    <p>Подробная проверка доступности сервисов и нагрузка на роутер (CPU / RAM). Кнопка «Обновить» проверяет заново.</p>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-gauge"/></svg>Проверка серверов</h3>
-    <p>В карточке «Сервер VPN» нажмите <b>«Проверить»</b> — роутер покажет, какие серверы отвечают и как быстро (меньше — лучше).</p>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="diag">
-  <div class="section-title"><svg class="ic"><use href="#i-info"/></svg><span>Диагностика соединения</span></div>
-  <div class="card">
-    <p>Блок в «Расширенных настройках» показывает текущие сетевые данные:</p>
-    <ul>
-      <li><b>Интерфейс / Устройство</b> — напр. wan / eth1</li>
-      <li><b>Протокол</b> — dhcp, pppoe и т.д.</li>
-      <li><b>IP-адрес, Шлюз, DNS</b> — от провайдера</li>
-    </ul>
-    <div class="info-box"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Эти данные пригодятся поддержке, если интернет не включается.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="internet">
-  <div class="section-title"><svg class="ic"><use href="#i-globe"/></svg><span>Подключение к провайдеру (WAN)</span></div>
-  <div class="card">
-    <h3>⚡ Типы подключения</h3>
-    <ul>
-      <li><b>DHCP</b> — автоматически, подходит большинству</li>
-      <li><b>PPPoE</b> — логин и пароль из договора</li>
-      <li><b>Статический IP</b> — фиксированный адрес</li>
-      <li><b>L2TP / PPTP</b> — туннельное подключение</li>
-    </ul>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Где: «Расширенные настройки» → «Подключение к провайдеру». Не знаете тип — оставьте DHCP. Кабель провайдера — всегда в порт WAN.</div></div>
-  </div>
-  <div class="card">
-    <h3>🔁 Интернет пропал — по порядку</h3>
-    <ol class="steps">
-      <li>Проверьте кабель в порту <b>WAN</b></li>
-      <li>Меню → <b>Перезапустить интернет</b> (~10 сек)</li>
-      <li>Не помогло → «Расширенные настройки» → «Подключение к провайдеру» → <b>Перезагрузить роутер</b> (~40 сек)</li>
-      <li>Всё ещё нет → выньте питание на 10 сек</li>
-      <li><b>IP есть, но сайтов нет</b> → проверьте тип подключения (для PPPoE — логин/пароль)</li>
-      <li>IP не выдаётся вовсе → возможна <a href="http://titan.lan/instruction.html#mac" style="color:var(--acc)">привязка по MAC</a></li>
-      <li>Ничего не помогло — <a href="#support" style="color:var(--acc)">поддержка</a></li>
-    </ol>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="vpn">
-  <div class="section-title"><svg class="ic"><use href="#i-lock"/></svg><span>VPN</span></div>
-  <div class="card">
-    <h3>ℹ️ Как это работает</h3>
-    <p>Роутер сам решает, как открыть каждый сайт: заблокированные в России (Instagram, ChatGPT и другие) идут через VPN-сервер, остальные — напрямую, на полной скорости. Российские сайты и банки видят обычный домашний интернет.</p>
-    <div class="info-box"><div>📵</div><div>Приложение VPN на телефон или телевизор ставить не нужно — VPN работает на самом роутере для всех устройств в сети. Если на устройстве включён свой VPN, его лучше выключить.</div></div>
-  </div>
-  <div class="card">
-    <h3>▶️ Выбор сервера</h3>
-    <ol class="steps">
-      <li>Карточка <b>«Сервер VPN»</b> на главной странице</li>
-      <li><b>«Авто — самый быстрый»</b> подходит почти всегда: роутер сам выбирает сервер и переходит на другой, если этот перестал отвечать</li>
-      <li>Нужна конкретная страна — выберите её и нажмите <b>«Применить»</b></li>
-      <li><b>«Проверить»</b> покажет, какие серверы сейчас отвечают</li>
-    </ol>
-    <div class="info-box"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Выключить VPN для всей сети можно кнопкой «Отключить VPN» в той же карточке или в меню. Чип «VPN» в шапке — только индикатор.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-refresh"/></svg>Обновление серверов</h3>
-    <p>Список серверов обновляется автоматически несколько раз в день. Вручную: меню → <b>«Обновить подписку»</b>.</p>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="youtube">
-  <div class="section-title"><svg class="ic"><use href="#i-bolt"/></svg><span>YouTube и Discord</span></div>
-  <div class="card">
-    <h3>ℹ️ Как это работает</h3>
-    <p>Провайдеры в России замедляют YouTube и Discord. Роутер сам подбирает способ обойти замедление и пускает их <b>напрямую</b> — так быстрее и не нагружает VPN. Способ проверяется по-настоящему: роутер открывает YouTube, ленту приложения и скачивает кусок видео.</p>
-    <ul>
-      <li><b>«Напрямую, с обходом»</b> — обход работает</li>
-      <li><b>«Через VPN»</b> — у вашего провайдера обход не помогает, сервис идёт через VPN</li>
-      <li><b>«Ищем обход…»</b> — идёт подбор, до 5 минут; сервис в это время работает через VPN</li>
-    </ul>
-    <div class="info-box"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Если обход перестал работать, сервис через несколько минут сам переходит на VPN, а роутер в фоне ищет новый способ. Раз в 6 часов он проверяет, не заработал ли обход снова.</div></div>
-  </div>
-  <div class="card">
-    <h3>🔁 YouTube или Discord не работает</h3>
-    <ol class="steps">
-      <li>Главная → карточка «Состояние»: проверьте строку YouTube / Discord и подписку</li>
-      <li>Нажмите <b>«Найти обход заново»</b> и подождите до 5 минут</li>
-      <li>Не работает только на телевизоре — см. раздел <a href="#devices" style="color:var(--acc)">«Устройства»</a></li>
-    </ol>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Голосовые звонки Discord всегда идут через VPN. Без оплаченной подписки YouTube и Discord не работают.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="devices">
-  <div class="section-title"><svg class="ic"><use href="#i-device"/></svg><span>Устройства и исключения</span></div>
-  <div class="card">
-    <p>На главной странице, в карточке <b>«Устройства»</b>, видны все подключённые устройства. Для каждого можно выбрать режим:</p>
-    <ul>
-      <li><b>Как обычно</b> — заблокированные сайты через VPN, YouTube и Discord с обходом замедления. Подходит почти всем</li>
-      <li><b>YouTube и Discord через VPN</b> — для устройств, на которых обход не помогает</li>
-      <li><b>Без VPN</b> — устройство ходит в интернет напрямую, как без роутера Titan</li>
-    </ul>
-  </div>
-  <div class="card">
-    <h3>📺 YouTube на телевизоре</h3>
-    <p>На телевизорах <b>Samsung (Tizen)</b> и <b>LG (webOS)</b> обход замедления часто не работает: YouTube грузится медленно или не грузится совсем.</p>
-    <ol class="steps">
-      <li>Главная → карточка «Устройства»</li>
-      <li>Найдите телевизор (обычно по названию модели или производителя)</li>
-      <li>Выберите режим <b>«YouTube и Discord через VPN»</b></li>
-      <li>Закройте и снова откройте YouTube на телевизоре</li>
-    </ol>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Режим запоминается по MAC-адресу устройства и сохраняется после перезагрузки. Сброс кнопкой Reset возвращает всем устройствам режим «Как обычно».</div></div>
-  </div>
-  <div class="card">
-    <h3>Когда нужен режим «Без VPN»</h3>
-    <p>Рабочий компьютер с корпоративным VPN, банковские приложения, игровая приставка — всё, чему нужен обычный домашний интернет без исключений.</p>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="guest">
-  <div class="section-title"><svg class="ic"><use href="#i-home"/></svg><span>Гостевая сеть и родительский контроль</span></div>
-  <div class="card">
-    <p>Гостевая сеть <b>Titan-Guest</b> работает без VPN (прямой интернет) и изолирована от домашних устройств. Родительский контроль действует <b>только на гостевую сеть</b>.</p>
-  </div>
-  <div class="card">
-    <h3>▶️ Включить гостевую</h3>
-    <ol class="steps">
-      <li>Меню → <b>Расширенные настройки</b></li>
-      <li>Имя сети и пароль (пусто = открытая) → <b>✅ Включить гостевую</b></li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔒 Родительский контроль</h3>
-    <ul>
-      <li><b>Безопасный DNS</b> — галка Yandex.DNS Family (блок 18+, казино)</li>
-      <li><b>⏰ Расписание</b> — галка «Отключать по времени»</li>
-      <li><b>Блокировать сайты</b> — домены через запятую, например: tiktok.com, instagram.com</li>
-    </ul>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Подключите устройство ребёнка к Titan-Guest и нажмите 💾 Сохранить. На основную сеть блокировки не действуют.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="traffic">
-  <div class="section-title"><svg class="ic"><use href="#i-gauge"/></svg><span>Трафик</span></div>
-  <div class="card">
-    <p>«Расширенные настройки» → <b>«Трафик»</b> показывает, сколько данных прошло через роутер с последнего включения и сколько сейчас открыто соединений. Подключённые устройства — на главной странице, в карточке «Устройства»: так можно заметить чужое устройство в сети.</p>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="access">
-  <div class="section-title"><svg class="ic"><use href="#i-lock"/></svg><span>Доступ к панели</span></div>
-  <div class="card">
-    <ol class="steps">
-      <li>Расширенные настройки → <b>«Доступ к панели управления»</b></li>
-      <li>Новый логин — латиница и цифры, минимум 5 символов</li>
-      <li>Новый пароль — латиница и цифры, минимум 8 символов</li>
-      <li><b>Сохранить доступ</b> — откроется окно для входа с новыми данными</li>
-    </ol>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Только латинские буквы и цифры — иначе панель не сохранит.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="problems">
-  <div class="section-title"><svg class="ic"><use href="#i-gear"/></svg><span>Частые проблемы</span></div>
-  <div class="card">
-    <h3>🔴 Заблокированные сайты или Telegram не открываются</h3>
-    <ol class="steps">
-      <li>Главная → «Состояние»: VPN и подписка должны быть зелёными</li>
-      <li>Карточка «Сервер VPN» → <b>«Проверить»</b> → выберите отвечающий сервер или «Авто» → «Применить»</li>
-      <li>Не помогло — меню → <b>«Обновить подписку»</b>, подождите 1–2 минуты</li>
-      <li>Отключите приложение VPN на самом устройстве, если оно включено</li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔴 YouTube или Discord не работает</h3>
-    <ol class="steps">
-      <li>Главная → <b>«Найти обход заново»</b>, подождите до 5 минут</li>
-      <li>Только на телевизоре — карточка «Устройства» → режим <b>«YouTube и Discord через VPN»</b></li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔴 На главной написано «Нет интернета», а «Интернет: Нет связи»</h3>
-    <p>Кабель на месте, но провайдер сейчас ничего не пропускает: авария на линии или не оплачен договор с провайдером. Роутер в это время ничего не меняет: обход YouTube и Discord и настройки VPN остаются прежними. Когда связь вернётся, всё заработает само в течение пары минут. Если надпись держится долго, позвоните провайдеру.</p>
-  </div>
-  <div class="card">
-    <h3>🟡 «Серверы VPN не отвечают»</h3>
-    <p>Обычные сайты продолжают работать, а заблокированные на это время не откроются. Роутер сам переключится на сервер, который ответит. Если надпись держится больше часа, напишите в поддержку.</p>
-  </div>
-  <div class="card">
-    <h3>🔴 Нет интернета вообще</h3>
-    <ol class="steps">
-      <li>Кабель провайдера должен быть в порту <b>WAN</b></li>
-      <li>Меню → <b>Перезапустить интернет</b>, подождите 20 сек</li>
-      <li>Нет IP → проверьте тип подключения (для PPPoE — логин/пароль)</li>
-      <li>IP так и не появился → возможна <a href="http://titan.lan/instruction.html#mac" style="color:var(--acc)">привязка по MAC-адресу</a></li>
-      <li>Не помогло — <b>↺ Перезагрузить роутер</b> или короткое нажатие Reset</li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔴 Панель не открывается</h3>
-    <ol class="steps">
-      <li>Убедитесь, что подключены к Wi-Fi роутера Titan (или к нему кабелем)</li>
-      <li>Выключите приложение VPN на телефоне или компьютере</li>
-      <li>Введите <b>http://192.168.14.1/</b> (именно http, не https)</li>
-      <li>Очистите кэш: Ctrl+Shift+R / Cmd+Shift+R</li>
-      <li>Попробуйте другой браузер или режим инкогнито</li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔴 Медленный интернет через VPN</h3>
-    <ol class="steps">
-      <li>Карточка «Сервер VPN» → <b>«Проверить»</b> → выберите самый быстрый сервер или «Авто»</li>
-      <li>Обновите подписку — могут появиться более быстрые серверы</li>
-      <li>Рядом с роутером подключайтесь к 5 ГГц</li>
-    </ol>
-  </div>
-  <div class="card">
-    <h3>🔴 Потерялась или стёрлась наклейка</h3>
-    <p>Если хоть одно устройство ещё подключено к Wi-Fi и вы помните пароль от настроек, пароль Wi-Fi виден в настройках, в разделе Wi-Fi. Иначе:</p>
-    <ol class="steps">
-      <li>Подключите компьютер или ноутбук к роутеру <b>кабелем</b> в любой порт LAN</li>
-      <li>Зажмите <b>Reset</b> на 3 секунды и дождитесь перезагрузки (около минуты)</li>
-      <li>Откройте в браузере <b>192.168.14.1/label/</b>: там все данные с наклейки, их можно переписать или напечатать</li>
-    </ol>
-    <p>По Wi-Fi эта страница без пароля не откроется, только по кабелю. Нет компьютера — напишите в поддержку, вам пришлют данные.</p>
-  </div>
-  <div class="card">
-    <h3>🔴 Забыл пароль от панели</h3>
-    <p>Зажмите <b>Reset</b> на 3+ секунды. Название сети, пароль Wi-Fi и пароль панели вернутся к напечатанным на наклейке снизу роутера (на старых роутерах без наклейки: admin / admin и 11111118).</p>
-    <div class="warn-box"><div class="t-icon">⚠️</div><div>Сброс заодно стирает настройки провайдера и гостевую сеть. Если интернет у вас по логину и паролю, приготовьте договор.</div></div>
-  </div>
-  <div class="card">
-    <h3>🔴 Роутер завис</h3>
-    <ol class="steps">
-      <li>Короткое нажатие <b>Reset</b> (до 3 сек) — перезагрузка</li>
-      <li>Не помогло — выньте питание на 15 сек и включите снова</li>
-      <li>Дождитесь полной загрузки (~40 сек)</li>
-    </ol>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="subscription">
-  <div class="section-title"><svg class="ic"><use href="#i-card"/></svg><span>Подписка</span></div>
-  <div class="card">
-    <h3>ℹ️ Зачем нужна</h3>
-    <p>Подписка даёт доступ к VPN, а также к YouTube и Discord. Срок оплаты виден на главной странице, в карточке «Состояние».</p>
-    <div class="warn-box"><div><svg class="ic"><use href="#i-alert"/></svg></div><div>Если подписка не оплачена, в панели появится красное предупреждение. VPN, YouTube и Discord перестанут работать, обычный интернет — продолжит.</div></div>
-  </div>
-  <div class="card">
-    <h3><svg class="ic"><use href="#i-refresh"/></svg>Как продлить</h3>
-    <ol class="steps">
-      <li>Меню → <b>«Подписка»</b> (или кнопка «Оплатить» на главной)</li>
-      <li>Выберите срок и нажмите <b>«Перейти к оплате»</b>. Можно навести камеру телефона на QR-код и оплатить с него</li>
-      <li>Роутер заметит оплату сам в течение нескольких минут, перезагружать ничего не нужно</li>
-    </ol>
-    <div class="tip"><div><svg class="ic"><use href="#i-info"/></svg></div><div>Telegram для оплаты не нужен. За неделю до конца срока на главной странице роутера появится напоминание с кнопкой «Продлить».</div></div>
-  </div>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="faq">
-  <div class="section-title"><svg class="ic"><use href="#i-info"/></svg><span>Частые вопросы</span></div>
-  <details class="faq"><summary>Нужно ли вручную обновлять подписку?</summary><div class="faq-body">Нет — список серверов обновляется <b>автоматически</b>, а оплату роутер замечает сам. Вручную — только если серверы перестали работать прямо сейчас.</div></details>
-  <details class="faq"><summary>Как проверить, что всё работает?</summary><div class="faq-body">На главной странице, в карточке <b>«Состояние»</b>, все точки должны быть зелёными. Подробная проверка — строка индикаторов в «Расширенных настройках».</div></details>
-  <details class="faq"><summary>На телевизоре не работает YouTube — что делать?</summary><div class="faq-body">Главная → карточка <b>«Устройства»</b> → выберите для телевизора режим <b>«YouTube и Discord через VPN»</b> и перезапустите YouTube. Чаще всего это нужно телевизорам Samsung (Tizen) и LG (webOS).</div></details>
-  <details class="faq"><summary>Можно ли подключить устройство без VPN?</summary><div class="faq-body">Да: карточка <b>«Устройства»</b> → режим <b>«Без VPN»</b>. Или подключите устройство к гостевой сети Titan-Guest — она тоже работает без VPN.</div></details>
-  <details class="faq"><summary>Что делает «Обновить роутер»?</summary><div class="faq-body">Устанавливает новую версию прошивки. Ваши настройки (Wi-Fi, пароль, подписка, режимы устройств) <b>сохраняются</b>.</div></details>
-  <details class="faq"><summary>Почему некоторые сайты открываются медленнее?</summary><div class="faq-body">Заблокированные сайты идут через VPN-сервер — добавляется задержка. Выберите «Авто» или самый быстрый сервер. Остальные сайты идут напрямую, без потери скорости.</div></details>
-  <details class="faq"><summary>После подключения кабеля нет интернета — почему?</summary><div class="faq-body">Возможна <b>привязка по MAC-адресу</b> у провайдера. См. раздел <a href="http://titan.lan/instruction.html#mac" style="color:var(--acc)">«Интернет не появляется после подключения кабеля»</a>.</div></details>
-  <details class="faq"><summary>Где найти MAC-адрес?</summary><div class="faq-body">В шапке панели (кнопка 📋) или на странице <a href="http://titan.lan/my-mac/" style="color:var(--acc)">titan.lan/my-mac/</a>. Нужен для поддержки.</div></details>
-  <details class="faq"><summary>Почему после смены названия сети или пароля Wi-Fi всё отключилось?</summary><div class="faq-body">Это нормально: устройства не знают новых данных. Подключите их к сети заново.</div></details>
-</div>
-<div class="divider"></div>
-
-<div class="section" id="reset">
-  <div class="section-title"><svg class="ic"><use href="#i-power"/></svg><span>Кнопка Reset</span></div>
-  <div class="card">
-    <ul>
-      <li><b>Короткое нажатие</b> (до 3 сек) — перезагрузка роутера</li>
-      <li><b>Длинное нажатие</b> (3 сек и дольше) — сброс к заводским настройкам: Wi-Fi, пароль панели, подключение к провайдеру, гостевая сеть, режимы устройств</li>
-    </ul>
-    <div class="wifi-box">
-      <div class="wifi-row"><span class="wifi-key">Wi-Fi после сброса</span><span class="wifi-val">как на наклейке</span></div>
-      <div class="wifi-row"><span class="wifi-key">Пароль Wi-Fi после сброса</span><span class="wifi-val">как на наклейке</span></div>
-      <div class="wifi-row"><span class="wifi-key">Логин/пароль панели</span><span class="wifi-val">admin / с наклейки</span></div>
+    <div class="card">
+      <h3>Где что найти</h3>
+      <p><b>Сейчас.</b> Нажмите «Интернет», «VPN», «YouTube», «Discord» или «Подписка», чтобы открыть подробности и доступные действия.</p>
+      <p><b>Сеть.</b> В строке «Wi-Fi» меняются имена и пароли обеих сетей. Строка «Устройства» открывает список клиентов.</p>
+      <p><b>Расширенные настройки.</b> Здесь находятся подключение к провайдеру, гостевая сеть, доступ к панели, обновление, диагностика и трафик.</p>
+      <p><b>Меню.</b> Нажмите значок с тремя полосками вверху справа. Там можно повторить первую настройку, перезапустить интернет и открыть поддержку.</p>
     </div>
-    <div class="warn-box"><div class="t-icon">⚠️</div><div><b>Подписка сохраняется</b>, но настройки подключения к провайдеру <b>стираются</b>. Если у вас PPPoE, L2TP, PPTP или статический IP — держите договор под рукой, эти данные придётся ввести заново. При DHCP вводить ничего не нужно. Выбранный сервер VPN тоже вернётся на автоматический. После сброса при входе в панель снова откроется экран первой настройки.</div></div>
-  </div>
-</div>
-<div class="divider"></div>
+  </section>
 
-<div class="section" id="support">
-  <div class="section-title"><svg class="ic"><use href="#i-chat"/></svg><span>Поддержка</span></div>
-  <div class="card" style="text-align:center">
-    <p>Не смогли решить? Напишите нам и укажите <b>MAC-адрес</b> роутера.</p>
-    <a class="support-btn primary" href="https://t.me/TitanVPSHelp_bot" target="_blank" rel="noopener">Написать в поддержку</a>
-    <a class="support-btn secondary" href="https://t.me/titan_routers_bot" target="_blank" rel="noopener">Подписка</a>
-    <div class="info-box" style="margin-top:14px;text-align:left"><div>🔍</div><div>MAC-адрес: <a href="http://titan.lan/my-mac/" style="color:var(--acc)">titan.lan/my-mac/</a></div></div>
-  </div>
-</div>
+  <section id="wizard" aria-labelledby="heading-wizard">
+    <h2 id="heading-wizard"><svg aria-hidden="true"><use href="#i-wand"/></svg>Первая настройка</h2>
+    <div class="card">
+      <p>Мастер открывается при первом входе после чистой установки или сброса. Позже его можно открыть через <b>«Меню» → «Первая настройка»</b>.</p>
+      <ol>
+        <li><b>Интернет.</b> Если в договоре указан PPPoE, нажмите «Ввести логин и пароль» и введите данные от провайдера. Другие типы подключения настраиваются <a href="#internet">отдельно</a>.</li>
+        <li><b>Сеть Wi-Fi.</b> Чтобы сохранить действующие имена и пароли, оставьте этот раздел свёрнутым. «Задать своё название и пароль» меняет сразу обе сети.</li>
+        <li><b>Пароль от этой страницы.</b> На устройстве с наклейкой пустое поле сохраняет действующий пароль панели. Если мастер требует новый пароль, введите не менее 8 символов без пробелов.</li>
+        <li>Нажмите <b>«Готово»</b>. При смене Wi-Fi подключитесь к новой сети. Если мастер не получил ответ после ввода PPPoE, сначала проверьте подключение к Titan, затем нажмите «Вернуться к настройке».</li>
+      </ol>
+      <p>Чтобы перейти к другим параметрам, нажмите «Пропустить, настрою позже».</p>
+    </div>
+  </section>
 
-</div>
+  <section id="status" aria-labelledby="heading-status">
+    <h2 id="heading-status"><svg aria-hidden="true"><use href="#i-gauge"/></svg>Что означает статус роутера</h2>
+    <div class="card">
+      <p>Основное сообщение находится над разделом <b>«Сейчас»</b>. Там собраны последние результаты проверок роутера. Обновите страницу через пару минут, чтобы увидеть изменения.</p>
+      <ul>
+        <li><b>Всё работает.</b> Роутер не обнаружил общих проблем. Если не открывается одно приложение, проверьте его на другом устройстве.</li>
+        <li><b>Нет интернета.</b> Проверьте кабель и <a href="#internet">подключение к провайдеру</a>. Если есть IP, но написано «Нет связи», проверьте обычные сайты и работу линии.</li>
+        <li><b>Проверяем серверы VPN.</b> Свежих данных пока недостаточно. Дождитесь следующей проверки.</li>
+        <li><b>Серверы VPN не отвечают.</b> Проверьте обычные сайты, затем откройте <a href="#vpn">VPN</a> и посмотрите, есть ли доступный сервер.</li>
+        <li><b>VPN временно не работает.</b> Идёт автоматическое восстановление. Если статус сохраняется, обратитесь в поддержку.</li>
+        <li><b>Настраиваем YouTube и Discord.</b> Подождите несколько минут. Если сообщение остаётся, проверьте <a href="#youtube">настройки сервисов</a>.</li>
+        <li><b>VPN выключен.</b> Включите переключатель в строке «VPN», если хотите вернуть его для домашней сети.</li>
+        <li><b>Подписка не оплачена.</b> Откройте строку <a href="#subscription">«Подписка»</a> и проверьте срок.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="diag" aria-labelledby="heading-diag">
+    <h2 id="heading-diag"><svg aria-hidden="true"><use href="#i-search"/></svg>Диагностика</h2>
+    <div class="card">
+      <p>Выберите <b>«Расширенные настройки» → «Диагностика»</b> и нажмите <b>«Обновить»</b>. Дождитесь результатов по интернету и отдельным сервисам. Если один из них недоступен, проверьте его с телефона или компьютера.</p>
+      <p>Ниже указаны интерфейс, устройство, протокол, IP, шлюз и DNS. Для обращения в поддержку запишите протокол и какой именно индикатор показал ошибку. Пароли на снимке экрана закройте.</p>
+    </div>
+  </section>
+
+  <section id="internet" aria-labelledby="heading-internet">
+    <h2 id="heading-internet"><svg aria-hidden="true"><use href="#i-globe"/></svg>Подключение к провайдеру</h2>
+    <div class="card">
+      <p>Откройте <b>«Расширенные настройки» → «Подключение к провайдеру»</b>. Запишите текущие параметры перед изменением. Выберите тип подключения по договору.</p>
+      <ul>
+        <li><b>DHCP</b> получает настройки автоматически. Обычно подходит для подключения через старый роутер.</li>
+        <li><b>PPPoE</b> требует логин и пароль провайдера.</li>
+        <li><b>Статический IP</b> требует выданные провайдером адрес, маску, шлюз и DNS.</li>
+        <li><b>L2TP</b> и <b>PPTP</b> требуют адрес сервера, логин и пароль из договора.</li>
+      </ul>
+      <p>Нажмите <b>«Сохранить»</b>. Подождите, пока роутер заново установит связь. Если в договоре нет нужных данных, уточните их у провайдера.</p>
+    </div>
+  </section>
+
+  <section id="vpn" aria-labelledby="heading-vpn">
+    <h2 id="heading-vpn"><svg aria-hidden="true"><use href="#i-shield"/></svg>Сервер VPN</h2>
+    <div class="card">
+      <ol>
+        <li>На главной странице в разделе <b>«Сейчас»</b> нажмите <b>«VPN»</b>. Вверху находится переключатель для всей домашней сети.</li>
+        <li>При включённом VPN откроется список серверов. Нажмите <b>«Проверить скорость серверов»</b>. Число в миллисекундах показывает задержку ответа. Чем оно меньше, тем быстрее сервер отвечает. Пустое поле означает, что измерения пока нет.</li>
+        <li>Нажмите <b>«Авто»</b> или строку нужного сервера. Выбор применяется сразу. В режиме «Авто» роутер сам выбирает доступный сервер.</li>
+      </ol>
+      <p>Если выбранный сервер временно недоступен, роутер может переключиться на другой и вернуться после восстановления. Если выбранного узла больше нет в новом списке, включается «Авто».</p>
+      <p>Чтобы заново получить список, откройте <b>«Меню» → «Обновить подписку»</b>. Эта команда загружает настройки и серверы. Для оплаты откройте <a href="#subscription">раздел подписки</a>.</p>
+    </div>
+  </section>
+
+  <section id="youtube" aria-labelledby="heading-youtube">
+    <h2 id="heading-youtube"><svg aria-hidden="true"><use href="#i-bolt"/></svg>YouTube и Discord</h2>
+    <div class="card">
+      <p>На главной странице нажмите строку <b>«YouTube»</b> или <b>«Discord»</b>. Роутер подбирает способ подключения для каждого сервиса. В строке видно, идёт ли соединение напрямую, через VPN или выполняется проверка.</p>
+      <p>Если сервис не открывается на нескольких устройствах, проверьте срок подписки. Затем выберите <b>«Расширенные настройки» → «YouTube и Discord» → «Найти обход заново»</b>. Подождите несколько минут и снова откройте приложение.</p>
+      <p>Если сбой только на телевизоре, попробуйте изменить <a href="#devices">режим этого устройства</a>.</p>
+    </div>
+  </section>
+
+  <section id="devices" aria-labelledby="heading-devices">
+    <h2 id="heading-devices"><svg aria-hidden="true"><use href="#i-device"/></svg>Устройства</h2>
+    <div class="card">
+      <p>Откройте <b>«Сеть» → «Устройства»</b>. Найдите телефон, телевизор или компьютер по имени и выберите режим.</p>
+      <ul>
+        <li><b>Как обычно</b> — устройство использует общие настройки роутера.</li>
+        <li><b>YouTube и Discord через VPN</b> — попробуйте этот режим, если видео не запускается на телевизоре. Закройте приложение и откройте его снова.</li>
+        <li><b>Без VPN</b> — прямое подключение для этого устройства.</li>
+      </ul>
+      <p>Роутер запоминает выбор по MAC-адресу устройства. Если телефон сменил частный адрес Wi-Fi, проверьте его режим заново.</p>
+    </div>
+  </section>
+
+  <section id="guest" aria-labelledby="heading-guest">
+    <h2 id="heading-guest"><svg aria-hidden="true"><use href="#i-user"/></svg>Гостевая сеть и родительский контроль</h2>
+    <div class="card">
+      <h3>Отдельная сеть для гостей</h3>
+      <p>Откройте <b>«Расширенные настройки» → «Гостевая сеть и родительский контроль»</b>. Укажите название и пароль длиной от 8 символов. Нажмите <b>«Включить гостевую сеть»</b>. Для уже включённой сети кнопка называется «Сохранить».</p>
+      <p>Гостевая сеть работает без VPN. Если оставить поле пароля пустым, к ней сможет подключиться любой человек в зоне действия Wi-Fi.</p>
+    </div>
+    <div class="card">
+      <h3>Настройки для детей</h3>
+      <p>В разделе <b>«Для детей»</b> выберите безопасный поиск или включите «Отключать интернет по расписанию». Укажите время отключения и включения. В поле «Запретить сайты» можно перечислить домены через запятую.</p>
+      <p>Нажмите <b>«Сохранить»</b> и подключите устройство ребёнка к гостевой сети. Эти ограничения действуют только на неё. Чтобы отменить их, нажмите «Снять ограничения».</p>
+    </div>
+  </section>
+
+  <section id="traffic" aria-labelledby="heading-traffic">
+    <h2 id="heading-traffic"><svg aria-hidden="true"><use href="#i-gauge"/></svg>Трафик</h2>
+    <div class="card">
+      <p>В <b>«Расширенные настройки» → «Трафик»</b> видны интерфейс WAN, объём полученных и отправленных данных и число активных соединений. Один телефон может открыть много соединений. Количество подключённых телефонов и компьютеров смотрите в разделе <a href="#devices">«Устройства»</a>.</p>
+    </div>
+  </section>
+
+  <section id="access" aria-labelledby="heading-access">
+    <h2 id="heading-access"><svg aria-hidden="true"><use href="#i-lock"/></svg>Доступ к панели управления</h2>
+    <div class="card">
+      <p>Откройте <b>«Расширенные настройки» → «Доступ к панели управления»</b>. Можно изменить логин, пароль или оба сразу. Пустое поле сохранит текущее значение.</p>
+      <p>Для нового логина используйте от 5 до 32 латинских букв и цифр. В новом пароле должно быть не менее 8 символов. Используйте латинские буквы и цифры без пробелов. Сохраните новые данные, нажмите <b>«Сохранить доступ»</b> и войдите снова. Пароль Wi-Fi меняется <a href="#wifi">отдельно</a>.</p>
+    </div>
+  </section>
+
+  <section id="subscription" aria-labelledby="heading-subscription">
+    <h2 id="heading-subscription"><svg aria-hidden="true"><use href="#i-card"/></svg>Подписка и оплата</h2>
+    <div class="card">
+      <h3>Как продлить без Telegram</h3>
+      <ol>
+        <li>На главной странице нажмите <b>«Сейчас» → «Подписка»</b>. Если срок заканчивается, на главной также может появиться кнопка «Продлить» или «Оплатить».</li>
+        <li>Проверьте срок. Если он назначен вручную, тарифы могут появиться только в последнюю неделю.</li>
+        <li>Когда доступны тарифы, выберите срок и нажмите <b>«Перейти к оплате»</b>. Можно открыть ссылку с телефона по QR-коду на экране.</li>
+        <li>После оплаты подождите несколько минут и обновите страницу. Если срок не изменился, проверьте связь и обратитесь в поддержку до повторной оплаты.</li>
+      </ol>
+      <p>Пункт <b>«Подписка» в боковом меню</b> открывает Telegram-бота. Для оплаты в браузере используйте строку на главной странице.</p>
+    </div>
+  </section>
+
+  <section id="update" aria-labelledby="heading-update">
+    <h2 id="heading-update"><svg aria-hidden="true"><use href="#i-download"/></svg>Обновление прошивки</h2>
+    <div class="card">
+      <h3>Проверить версию или установить обновление</h3>
+      <ol>
+        <li>Выберите <b>«Меню» → «Обновить роутер»</b>. Откроется раздел <b>«Обновление прошивки»</b> с номером сборки и результатом последней проверки.</li>
+        <li>Нажмите <b>«Проверить»</b>, чтобы узнать, есть ли новая версия для вашей модели. Эта кнопка не начинает установку.</li>
+        <li>Если доступна новая версия, выберите время, когда можно прервать интернет. Нажмите <b>«Обновить сейчас»</b> и подтвердите действие. Оставьте роутер включённым до завершения перезагрузки.</li>
+        <li>После восстановления Wi-Fi снова откройте панель. Проверьте номер сборки, интернет и подключение устройств.</li>
+      </ol>
+      <div class="notice warn"><svg aria-hidden="true"><use href="#i-alert"/></svg><div><b>Во время установки не выключайте питание и не нажимайте Reset.</b> Обновление занимает несколько минут и рассчитано на сохранение настроек. Сброс кнопкой удаляет их.</div></div>
+      <p>Если роутер сообщает о трёх неудачных попытках, запишите номер сборки и текст сообщения. Передайте их в <a href="#support">поддержку</a>.</p>
+    </div>
+  </section>
+
+  <section id="problems" aria-labelledby="heading-problems">
+    <h2 id="heading-problems"><svg aria-hidden="true"><use href="#i-gear"/></svg>Если что-то не работает</h2>
+    <div class="card">
+      <h3>Панель не открывается</h3>
+      <ol>
+        <li>Подключитесь к основной сети Titan или кабелем к LAN. При подключении через старый роутер выберите именно Wi-Fi Titan.</li>
+        <li>Временно отключите мобильные данные и приложение VPN на телефоне. Введите <b>http://192.168.14.1/</b> в адресную строку браузера. Если адрес меняли, используйте свой.</li>
+        <li>Попробуйте другой браузер или устройство. После проверки верните привычные настройки телефона.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Пароль не подходит или потерялась наклейка</h3>
+      <p>Проверьте, какой пароль запрашивается. Для подключения к сети нужен пароль Wi-Fi. Для входа в настройки нужен пароль панели. Если данные меняли, надписи на наклейке могут отличаться.</p>
+      <p>Если на одном устройстве панель открыта, проверьте обе сети в <a href="#wifi">«Wi-Fi»</a> или измените <a href="#access">пароль панели</a>. Если войти не получается, свяжитесь с поддержкой до сброса. Без заводских данных может понадобиться компьютер с кабелем LAN.</p>
+    </div>
+    <div class="card">
+      <h3>Wi-Fi появился, а сайты не открываются</h3>
+      <p>Проверьте <a href="#mac">кабели и тип подключения</a>. Нажмите <b>«Меню» → «Перезапустить интернет»</b> и дождитесь переподключения. Во время этой операции связь ненадолго пропадёт.</p>
+      <p>Если обычные сайты открываются, проверьте <a href="#status">статус</a>, <a href="#subscription">подписку</a> и <a href="#vpn">сервер VPN</a>. Если проблема сохраняется, запишите время сбоя и конкретное приложение.</p>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="heading-faq">
+    <h2 id="heading-faq"><svg aria-hidden="true"><use href="#i-info"/></svg>Частые вопросы</h2>
+    <details><summary>Можно ли открыть инструкцию без интернета?</summary>
+      <div class="answer">Да. Оставаясь в сети Titan, откройте <b>http://192.168.14.1/instruction/</b> по заводскому адресу или используйте второй QR-код на наклейке. Для Telegram и оплаты потребуется интернет.</div>
+    </details>
+    <details><summary>Почему телефон отключился после сохранения Wi-Fi?</summary>
+      <div class="answer">Роутер перезапускает сети. Подождите около минуты и подключитесь к новому имени с новым паролем. Если телефон подставляет старый пароль, удалите сохранённую сеть на телефоне и подключитесь снова.</div>
+    </details>
+    <details><summary>Почему я вижу только одну сеть?</summary>
+      <div class="answer">Некоторые устройства не поддерживают 5 ГГц или отдельные каналы этого диапазона. Попробуйте сеть 2,4 ГГц и проверьте, видит ли другой телефон вторую сеть рядом с роутером.</div>
+    </details>
+    <details><summary>Чем отличаются «Обновить подписку» и «Обновить роутер»?</summary>
+      <div class="answer">Первая команда запрашивает список серверов и статус подписки. Вторая открывает раздел <a href="#update">обновления прошивки</a>. Для продления срока откройте <a href="#subscription">«Подписка» на главной странице</a>.</div>
+    </details>
+    <details><summary>Можно ли оставить одно устройство без VPN?</summary>
+      <div class="answer">Да. В разделе <a href="#devices">«Устройства»</a> выберите для него «Без VPN». Настройки остальных устройств останутся прежними.</div>
+    </details>
+  </section>
+
+  <section id="reset" aria-labelledby="heading-reset">
+    <h2 id="heading-reset"><svg aria-hidden="true"><use href="#i-power"/></svg>Перезагрузка и кнопка Reset</h2>
+    <div class="card">
+      <h3>Если нужна только перезагрузка</h3>
+      <p>Выберите <b>«Расширенные настройки» → «Подключение к провайдеру» → «Перезагрузить роутер»</b>. Если панель недоступна, кратко нажмите и сразу отпустите Reset. Нажатие короче 3 секунд перезагружает роутер.</p>
+      <div class="notice warn"><svg aria-hidden="true"><use href="#i-alert"/></svg><div><b>Удержание Reset 3 секунды и дольше стирает настройки.</b> Дождитесь окончания обновлений и заранее проверьте, есть ли у вас данные с наклейки и из договора провайдера.</div></div>
+    </div>
+    <div class="card">
+      <h3>Что изменится при сбросе</h3>
+      <p>Сброс возвращает заводские параметры Wi-Fi, входа в панель, WAN и LAN. Гостевая сеть и родительский контроль удаляются, режимы устройств сбрасываются. Подписка сохраняется, сервер VPN возвращается на «Авто».</p>
+      <p>После перезагрузки подключитесь по заводским данным, откройте <a href="/cgi-bin/panel">панель</a> и пройдите первую настройку. Для PPPoE, L2TP, PPTP и статического IP потребуется заново указать параметры провайдера.</p>
+    </div>
+  </section>
+
+  <section id="support" aria-labelledby="heading-support">
+    <h2 id="heading-support"><svg aria-hidden="true"><use href="#i-chat"/></svg>Поддержка</h2>
+    <div class="card">
+      <p>Сообщите модель, номер сборки, время сбоя и что именно не открывается. Уточните, повторяется ли проблема на другом устройстве.</p>
+      <p>Скопируйте MAC-адрес Titan в шапке панели или откройте <a href="/my-mac/">страницу с MAC-адресом</a>. Пароли, коды подтверждения и фотография всей наклейки для описания проблемы не нужны.</p>
+      <a class="button" href="https://t.me/TitanVPSHelp_bot" target="_blank" rel="noopener noreferrer">Написать в поддержку в Telegram</a>
+      <p class="hint">Если через Titan нет интернета, отправьте сообщение с телефона через мобильную сеть.</p>
+      <a class="jump" href="#contents">К разделам инструкции</a>
+    </div>
+  </section>
+  </main>
 <script>
-(function(){
-  function applyTheme(t){document.documentElement.setAttribute('data-theme',t||'light');var b=document.getElementById('themeBtn');if(b)b.textContent=(t==='dark')?'☀️':'🌙';}
-  window.toggleTheme=function(){var c=document.documentElement.getAttribute('data-theme')||'light';var n=c==='light'?'dark':'light';applyTheme(n);try{localStorage.setItem('atlTheme',n);}catch(e){}};
-  try{applyTheme(localStorage.getItem('atlTheme')||'light');}catch(e){applyTheme('light');}
-})();
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.getElementById('themeBtn').setAttribute('aria-pressed', String(theme === 'dark'));
+}
+function toggleTheme() {
+  var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('atlTheme', next); } catch (e) {}
+}
+applyTheme(document.documentElement.dataset.theme);
 </script>
 </body>
 </html>
