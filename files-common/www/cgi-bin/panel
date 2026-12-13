@@ -155,6 +155,66 @@ wifi_prefix(){
   esac
 }
 
+# Validate the final names of BOTH bands before staging any wireless change.
+# The same rules apply to the wizard and the regular Wi-Fi sheet.
+stage_wifi(){
+  ss24_raw="$(printf "%s" "${FORM_ssid_24:-}" | strip_newlines)"
+  ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
+  if [ -z "$ss24_chk" ]; then
+    [ "$1" = wizard ] && return 0
+    redir "" "SSID 2.4 ГГц не может быть пустым." ""
+  fi
+  is_ascii "$ss24_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
+  # "Titan-" goes in front only on a router that uses our naming. A
+  # network the client named otherwise keeps its name: the prefix would
+  # rename it, and every device in the flat would drop off.
+  wifi_pfx="$(wifi_prefix)"
+  case "$ss24_raw" in
+    Titan-*|titan-*) : ;;
+    *) ss24_raw="${wifi_pfx}${ss24_raw}" ;;
+  esac
+  ss5_raw="$(printf "%s" "${FORM_ssid_5:-}" | strip_newlines)"
+  ss5_chk="$(printf "%s" "$ss5_raw" | trim_spaces)"
+  if [ -n "$ss5_chk" ]; then
+    is_ascii "$ss5_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
+    case "$ss5_raw" in
+      Titan-*|titan-*) : ;;
+      *) ss5_raw="${wifi_pfx}${ss5_raw}" ;;
+    esac
+  fi
+  # ASCII was checked above, so one character is exactly one byte.
+  [ "${#ss24_raw}" -le 32 ] || redir "" "Имя Wi-Fi 2,4 ГГц длиннее 32 символов." ""
+  [ "${#ss5_raw}" -le 32 ] || redir "" "Имя Wi-Fi 5 ГГц длиннее 32 символов. Сократите название сети." ""
+  k24="$(printf "%s" "${FORM_key_24:-}" | strip_newlines)"
+  k5="$(printf "%s" "${FORM_key_5:-}" | strip_newlines)"
+  if [ -n "$k24" ]; then
+    len_ge_8 "$k24" || redir "" "Пароль 2.4 ГГц: минимум 8 символов." ""
+    is_ascii_nospace "$k24" || redir "" "Пароль 2.4 ГГц: латиница, без пробелов." ""
+  fi
+  if [ -n "$k5" ]; then
+    len_ge_8 "$k5" || redir "" "Пароль 5 ГГц: минимум 8 символов." ""
+    is_ascii_nospace "$k5" || redir "" "Пароль 5 ГГц: латиница, без пробелов." ""
+  fi
+  uci -q set wireless.default_radio0.ssid="$ss24_raw" 2>/dev/null || true
+  # An empty password keeps the one there is. It used to make the
+  # network open: one cleared field, and the neighbours were on it.
+  if [ -n "$k24" ]; then
+    uci -q set wireless.default_radio0.encryption="psk2" 2>/dev/null || true
+    uci -q set wireless.default_radio0.key="$k24" 2>/dev/null || true
+  fi
+  uci -q set wireless.default_radio0.disabled="0" 2>/dev/null || true
+  if [ "$1" = wizard ] && [ -z "$ss5_chk" ]; then return 0; fi
+  if uci -q get wireless.radio1.type >/dev/null 2>&1; then
+    [ -n "$ss5_chk" ] && uci -q set wireless.default_radio1.ssid="$ss5_raw" 2>/dev/null || true
+    if [ -n "$k5" ]; then
+      uci -q set wireless.default_radio1.encryption="psk2" 2>/dev/null || true
+      uci -q set wireless.default_radio1.key="$k5" 2>/dev/null || true
+    fi
+    uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
+  fi
+  return 0
+}
+
 # Время в формате ЧЧ:ММ. Без этой проверки значение уходило прямо в файл
 # заданий cron, и строка вида «* * * * * команда #:00» давала выполнение
 # произвольной команды от root.
@@ -1411,10 +1471,10 @@ if [ "${GET_ACT:-}" = "api_wan" ]; then
   echo "Cache-Control: no-store"
   echo ""
   _if="$(detect_wan_iface)"
-  _st="$(ubus call network.interface."$_if" status 2>/dev/null)"
-  _ip="$(printf '%s' "$_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
-  _dev="$(uci -q get network."$_if".device 2>/dev/null)"
-  [ -n "$_dev" ] || _dev="$(printf '%s' "$_st" | jsonfilter -e '@.device' 2>/dev/null)"
+  _st="$(ubus call network.interface."$_if" status 2>/dev/null || true)"
+  _ip="$(printf '%s' "$_st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null || true)"
+  _dev="$(uci -q get network."$_if".device 2>/dev/null || true)"
+  [ -n "$_dev" ] || _dev="$(printf '%s' "$_st" | jsonfilter -e '@.device' 2>/dev/null || true)"
   _cable=0; [ "$(cat /sys/class/net/"$_dev"/carrier 2>/dev/null)" = 1 ] && _cable=1
   _proto="$(uci -q get network."$_if".proto 2>/dev/null)"
   _online=0
@@ -1599,7 +1659,7 @@ if [ "${GET_ACT:-}" = "api_ping_nodes" ]; then
       if (match($0,/"delay":[0-9]+/)) delay=substr($0,RSTART+8,RLENGTH-8);
       if (tag=="") next;
       v = (alive=="true" && delay+0 > 0 && delay+0 < 99999) ? delay+0 : -1;
-      if (alive=="" ) v=-3;
+      if (alive=="" || alive=="null") v=-3;
       printf "%s\"%s\":%s", sep, tag, v; sep=",";
       if (tag==cur) autov=v;
     }
@@ -1840,53 +1900,7 @@ REBOOTPAGE
     redir "Настройки Интернета сохранены." "" ""
     ;;
   my_wifi)
-    ss24_raw="$(printf "%s" "${FORM_ssid_24:-}" | strip_newlines)"
-    ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
-    [ -z "$ss24_chk" ] && redir "" "SSID 2.4 ГГц не может быть пустым." ""
-    is_ascii "$ss24_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
-    # "Titan-" goes in front only on a router that uses our naming. A
-    # network the client named otherwise keeps its name: the prefix would
-    # rename it, and every device in the flat would drop off.
-    wifi_pfx="$(wifi_prefix)"
-    case "$ss24_raw" in
-      Titan-*|titan-*) : ;;
-      *) ss24_raw="${wifi_pfx}${ss24_raw}" ;;
-    esac
-    ss5_raw="$(printf "%s" "${FORM_ssid_5:-}" | strip_newlines)"
-    ss5_chk="$(printf "%s" "$ss5_raw" | trim_spaces)"
-    if [ -n "$ss5_chk" ]; then
-      is_ascii "$ss5_raw" || redir "" "SSID: только латиница (пробелы разрешены)." ""
-      case "$ss5_raw" in
-        Titan-*|titan-*) : ;;
-        *) ss5_raw="${wifi_pfx}${ss5_raw}" ;;
-      esac
-    fi
-    k24="$(printf "%s" "${FORM_key_24:-}" | strip_newlines)"
-    k5="$(printf "%s" "${FORM_key_5:-}" | strip_newlines)"
-    if [ -n "$k24" ]; then
-      len_ge_8 "$k24" || redir "" "Пароль 2.4 ГГц: минимум 8 символов." ""
-      is_ascii_nospace "$k24" || redir "" "Пароль 2.4 ГГц: латиница, без пробелов." ""
-    fi
-    if [ -n "$k5" ]; then
-      len_ge_8 "$k5" || redir "" "Пароль 5 ГГц: минимум 8 символов." ""
-      is_ascii_nospace "$k5" || redir "" "Пароль 5 ГГц: латиница, без пробелов." ""
-    fi
-    uci -q set wireless.default_radio0.ssid="$ss24_raw" 2>/dev/null || true
-    # An empty password keeps the one there is. It used to make the
-    # network open: one cleared field, and the neighbours were on it.
-    if [ -n "$k24" ]; then
-      uci -q set wireless.default_radio0.encryption="psk2" 2>/dev/null || true
-      uci -q set wireless.default_radio0.key="$k24" 2>/dev/null || true
-    fi
-    uci -q set wireless.default_radio0.disabled="0" 2>/dev/null || true
-    if uci -q get wireless.radio1.type >/dev/null 2>&1; then
-      [ -n "$ss5_chk" ] && uci -q set wireless.default_radio1.ssid="$ss5_raw" 2>/dev/null || true
-      if [ -n "$k5" ]; then
-        uci -q set wireless.default_radio1.encryption="psk2" 2>/dev/null || true
-        uci -q set wireless.default_radio1.key="$k5" 2>/dev/null || true
-      fi
-      uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
-    fi
+    stage_wifi sheet
     uci -q commit wireless 2>/dev/null || true
     # down+up обязательно — reload не убирает старый SSID, создаёт второй
     { wifi down >/dev/null 2>&1 || true; sleep 2; wifi up >/dev/null 2>&1 || true; } </dev/null >/dev/null 2>&1 &
@@ -1894,39 +1908,8 @@ REBOOTPAGE
     ;;
   setup_wizard)
     _wbefore="$(uci -q show wireless 2>/dev/null)"
-    # — WiFi 2.4 ГГц —
-    ss24_raw="$(printf "%s" "${FORM_ssid_24:-}" | strip_newlines)"
-    ss24_chk="$(printf "%s" "$ss24_raw" | trim_spaces)"
+    stage_wifi wizard
     if [ -n "$ss24_chk" ]; then
-      is_ascii "$ss24_raw" || redir "" "SSID: только латиница, цифры, пробелы." ""
-      wifi_pfx="$(wifi_prefix)"
-      case "$ss24_raw" in Titan-*|titan-*) : ;; *) ss24_raw="${wifi_pfx}${ss24_raw}" ;; esac
-      k24="$(printf "%s" "${FORM_key_24:-}" | strip_newlines)"
-      if [ -n "$k24" ]; then
-        len_ge_8 "$k24" || redir "" "Пароль WiFi: минимум 8 символов." ""
-        is_ascii_nospace "$k24" || redir "" "Пароль WiFi: латиница без пробелов." ""
-      fi
-      uci -q set wireless.default_radio0.ssid="$ss24_raw" 2>/dev/null || true
-      # Empty password: keep the current one, never an open network.
-      if [ -n "$k24" ]; then
-        uci -q set wireless.default_radio0.encryption="psk2" 2>/dev/null || true
-        uci -q set wireless.default_radio0.key="$k24" 2>/dev/null || true
-      fi
-      uci -q set wireless.default_radio0.disabled="0" 2>/dev/null || true
-      # — WiFi 5 ГГц —
-      ss5_raw="$(printf "%s" "${FORM_ssid_5:-}" | strip_newlines)"
-      ss5_chk="$(printf "%s" "$ss5_raw" | trim_spaces)"
-      k5="$(printf "%s" "${FORM_key_5:-}" | strip_newlines)"
-      if [ -n "$ss5_chk" ] && uci -q get wireless.radio1.type >/dev/null 2>&1; then
-        is_ascii "$ss5_raw" || true
-        case "$ss5_raw" in Titan-*|titan-*) : ;; *) ss5_raw="${wifi_pfx}${ss5_raw}" ;; esac
-        uci -q set wireless.default_radio1.ssid="$ss5_raw" 2>/dev/null || true
-        if [ -n "$k5" ]; then
-          uci -q set wireless.default_radio1.encryption="psk2" 2>/dev/null || true
-          uci -q set wireless.default_radio1.key="$k5" 2>/dev/null || true
-        fi
-        uci -q set wireless.default_radio1.disabled="0" 2>/dev/null || true
-      fi
       # Restart Wi-Fi only if something changed: the client is usually on
       # it, and a needless restart throws him off the page mid-setup.
       if [ -n "$(uci -q changes wireless 2>/dev/null)" ] && [ "$_wbefore" != "$(uci -q show wireless 2>/dev/null)" ]; then
@@ -2391,6 +2374,7 @@ WIFI5_SEPARATE="0"
 # cable may be fine while the provider passes nothing, or the VPN nodes
 # may all be silent. The page must not say "all good" then.
 LINE_DOWN=0; [ -f /tmp/titan/wan_down ] && LINE_DOWN=1
+NODES_UNKNOWN=0; [ -f /tmp/titan/nodes_unknown ] && NODES_UNKNOWN=1
 NODES_DOWN=0; [ -f /tmp/titan/all_dead ] && NODES_DOWN=1
 FAIL_OPEN=0; [ -f /tmp/titan/failopen ] && FAIL_OPEN=1
 if [ "$WAN_HAS_IP" = "1" ] && [ "$LINE_DOWN" = "1" ]; then
@@ -2433,6 +2417,8 @@ elif [ "$SUB_UNPAID" = "1" ]; then
   HERO_CLASS="bad"; HERO_TITLE="Подписка не оплачена"; HERO_SUB="VPN, YouTube и Discord недоступны"
 elif [ "$FAIL_OPEN" = "1" ]; then
   HERO_CLASS="warn"; HERO_TITLE="VPN временно не работает"; HERO_SUB="Обычные сайты открываются. Роутер восстанавливает VPN сам"
+elif [ "$NODES_UNKNOWN" = "1" ] && [ "$BYPASS_DOT" = "ok" ]; then
+  HERO_CLASS="warn"; HERO_TITLE="Проверяем серверы VPN"; HERO_SUB="Свежих данных о серверах пока нет. Роутер повторит проверку автоматически."
 elif [ "$NODES_DOWN" = "1" ] && [ "$BYPASS_DOT" = "ok" ]; then
   HERO_CLASS="warn"; HERO_TITLE="Серверы VPN не отвечают"; HERO_SUB="Обычные сайты работают, заблокированные пока не откроются. Роутер переключится на рабочий сервер сам"
 elif [ "$BYPASS_DOT" != "ok" ]; then
@@ -3165,7 +3151,7 @@ ${SUPPORT_BAR}
           <label>Название сети (латиницей)</label>
           <div class="ssid-row">
             <span class="ssid-pfx">Titan-</span>
-            <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" maxlength="25" style="border-radius:0 8px 8px 0;flex:1;margin:0">
+            <input class="inp" id="wizSsid" type="text" value="${ES_24_SUFFIX}" placeholder="Home" autocomplete="off" spellcheck="false" maxlength="23" style="border-radius:0 8px 8px 0;flex:1;margin:0">
           </div>
           <p class="sheet-note">Будет две сети с одним паролем: Titan-<span class="wiz5">${ES_24_SUFFIX}</span> на 2,4 ГГц, она работает с любыми устройствами и бьёт дальше, и Titan-<span class="wiz5">${ES_24_SUFFIX}</span>-5G на 5 ГГц, она быстрее рядом с роутером.</p>
         </div>
@@ -3271,7 +3257,7 @@ ${SUPPORT_BAR}
         <div class="wf-head"><span class="wf-band">2,4 ГГц</span><span class="wf-hint">для телевизоров и умных устройств, бьёт дальше</span></div>
         <div class="ssid-row">
           <span class="ssid-pfx">Titan-</span>
-          <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" maxlength="25" oninput="updateSsid24()">
+          <input id="ssid_24_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home" maxlength="26" oninput="updateSsid24()">
           <input id="ssid_24" type="hidden" value="${ES_24_SSID}">
         </div>
       </div>
@@ -3280,7 +3266,7 @@ ${SUPPORT_BAR}
         <div class="wf-head"><span class="wf-band">5 ГГц</span><span class="wf-hint">для телефонов и ноутбуков, быстрее</span></div>
         <div class="ssid-row">
           <span class="ssid-pfx">Titan-</span>
-          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" maxlength="28" oninput="updateSsid5(true)">
+          <input id="ssid_5_suffix" style="border-radius:0 var(--rs) var(--rs) 0" placeholder="Например: Home-5G" maxlength="26" oninput="updateSsid5(true)">
           <input id="ssid_5" type="hidden" value="${ES_5_SSID}">
         </div>
       </div>
@@ -4062,7 +4048,7 @@ function saveWifi(){
   if(!suf24){ showFldErr('ssid_24_suffix','Название сети не может быть пустым'); return; }
   if(hasCyrillic(suf24)){ showFldErr('ssid_24_suffix','Кириллица не поддерживается в названии Wi-Fi. Используйте латинские буквы (A–Z), цифры и символы'); return; }
   if(!isAscii(suf24)){ showFldErr('ssid_24_suffix','Только латиница, цифры и символы (!, _, -, и т.д.). Кириллица и спецсимволы запрещены'); return; }
-  if(suf24.length > (_ssidPfx ? 25 : 29)){ showFldErr('ssid_24_suffix', _ssidPfx ? 'Максимум 25 символов: вместе с «Titan-» и «-5G» название не длиннее 32' : 'Максимум 29 символов: вместе с «-5G» название не длиннее 32'); return; }
+  if(g('ssid_24').value.length > 32){ showFldErr('ssid_24_suffix','Имя сети вместе с префиксом должно быть не длиннее 32 символов'); return; }
   if(!k24Val()){ showFldErr('key_24','Введите пароль: без него к Wi-Fi подключится кто угодно'); return; }
   var k24 = g('key_24') ? g('key_24').value : '';
   if(k24 && k24.length < 8){ showFldErr('key_24','Пароль: минимум 8 символов'); return; }
@@ -4073,7 +4059,7 @@ function saveWifi(){
   if(suf5){
     if(hasCyrillic(suf5)){ showFldErr('ssid_5_suffix','Кириллица не поддерживается в названии Wi-Fi. Используйте латинские буквы'); return; }
     if(!isAscii(suf5)){ showFldErr('ssid_5_suffix','Только латиница, цифры и символы'); return; }
-    if(suf5.length > (_ssidPfx ? 26 : 32)){ showFldErr('ssid_5_suffix', _ssidPfx ? 'Максимум 26 символов' : 'Максимум 32 символа'); return; }
+    if(g('ssid_5').value.length > 32){ showFldErr('ssid_5_suffix','Имя сети 5 ГГц длиннее 32 символов. Сократите его или задайте отдельно'); return; }
   }
   var k5 = g('key_5') ? g('key_5').value : '';
   if(k5 && k5.length < 8){ showFldErr('key_5','Пароль: минимум 8 символов'); return; }
@@ -4263,7 +4249,7 @@ function initSsidFields(){
   if(!_ssidPfx){
     var pf=document.querySelectorAll('#wifiSheet .ssid-pfx');
     for(var i=0;i<pf.length;i++) pf[i].style.display='none';
-    if(s24){ s24.style.borderRadius='var(--rs)'; s24.maxLength=29; }
+    if(s24){ s24.style.borderRadius='var(--rs)'; s24.maxLength=32; }
     if(s5){ s5.style.borderRadius='var(--rs)'; s5.maxLength=32; }
     strip=function(v){return v||'';};
   }
@@ -4614,7 +4600,8 @@ var OTA_STATUS_TXT = {
   no_image:         'в манифесте нет образа для этой модели',
   download_failed:  'не удалось скачать образ',
   sha_mismatch:     'контрольная сумма не совпала',
-  flash_failed:     'образ не подошёл этой модели'
+  flash_failed:     'образ не подошёл этой модели',
+  attempt_limit:    'три попытки установки не удались. Обратитесь в поддержку'
 };
 
 function otaSetStatus(code, at){
@@ -5221,20 +5208,52 @@ function frDone(title, text, cls, acts, back){
 }
 function frBack(){ wizGoTo(0); }
 
-// After a provider login: wait up to a minute for the router to connect.
-function frWaitOnline(tries){
-  fetch('/cgi-bin/panel?action=api_wan', {credentials:'include', cache:'no-store'})
-    .then(function(r){ return r.json(); })
+// Bound both the request and JSON decoding. A lost connection can leave
+// fetch pending indefinitely, including the original save request.
+function frRequest(url, options, timeout, json){
+  return new Promise(function(resolve, reject){
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if(controller) options.signal = controller.signal;
+    var timer = setTimeout(function(){
+      if(controller) controller.abort();
+      reject(new Error('timeout'));
+    }, timeout);
+    fetch(url, options).then(function(r){
+      if(r.ok === false) throw new Error('HTTP');
+      return json ? r.json() : r;
+    }).then(function(data){
+      clearTimeout(timer);
+      resolve(data);
+    }, function(err){
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+// Keep one deadline across offline replies, invalid JSON and network failures.
+function frWaitOnline(tries, deadline){
+  deadline = deadline || Date.now() + 54000;
+  function retry(d){
+    if(tries > 0 && Date.now() + 5000 < deadline){
+      setTimeout(function(){ frWaitOnline(tries - 1, deadline); }, 5000);
+    } else if(d){
+      frInetShow(d);
+      frDone('Интернет пока не подключён', 'Проверьте кабель и данные провайдера. Можно вернуться к настройке и повторить попытку.', 'bad', false, true);
+    } else {
+      frDone('Не удалось проверить подключение', 'Проверьте связь с роутером и повторите попытку.', 'bad', false, true);
+    }
+  }
+  var left = deadline - Date.now();
+  if(left <= 0){ retry(); return; }
+  frRequest('/cgi-bin/panel?action=api_wan', {credentials:'include', cache:'no-store'}, Math.min(8000, left), true)
     .then(function(d){
-      if(d.online === 1){ frDone('Готово', 'Интернет подключён. Роутер работает, больше ничего делать не нужно.', 'ok', true, false); return; }
-      if(tries <= 0){
-        frInetShow(d);
-        frDone('Провайдер не пускает', 'Роутер не смог подключиться с этим логином и паролем. Проверьте их по договору или подключите Titan через старый роутер.', 'bad', false, true);
+      if(d && d.online === 1){
+        frDone('Готово', 'Интернет подключён. Роутер работает, больше ничего делать не нужно.', 'ok', true, false);
         return;
       }
-      setTimeout(function(){ frWaitOnline(tries - 1); }, 5000);
-    })
-    .catch(function(){ setTimeout(function(){ frWaitOnline(tries - 1); }, 5000); });
+      retry(d && d.online === 0 ? d : null);
+    }, function(){ retry(); });
 }
 
 function frSave(){
@@ -5247,7 +5266,7 @@ function frSave(){
   if(wifiOpen){
     if(!name){ frErr('Введите название сети.'); return; }
     if(hasCyrillic(name) || !isAscii(name)){ frErr('Название сети: только латинские буквы, цифры и знаки.'); return; }
-    if(name.length > 26){ frErr('Название сети: не длиннее 26 символов.'); return; }
+    if(('Titan-' + name + '-5G').length > 32){ frErr('Введите до 23 символов, чтобы имя сети 5 ГГц поместилось вместе с Titan- и -5G.'); return; }
     if(key.length < 8 || !isAsciiNoSpace(key)){ frErr('Пароль Wi-Fi: не короче 8 символов, латиницей, без пробелов.'); return; }
     wifiChanged = ('Titan-' + name) !== ATL_CUR_24 || key !== ATL_CUR_KEY;
     if(wifiChanged){ f.ssid_24 = 'Titan-' + name; f.key_24 = key; f.ssid_5 = 'Titan-' + name + '-5G'; f.key_5 = key; }
@@ -5275,7 +5294,7 @@ function frSave(){
   }
   var body = new URLSearchParams();
   Object.keys(f).forEach(function(k){ body.append(k, f[k]); });
-  fetch('/cgi-bin/panel', {method:'POST', credentials:'include', body:body})
+  frRequest('/cgi-bin/panel', {method:'POST', credentials:'include', body:body}, 20000, false)
     .then(function(r){
       var e = '';
       try{ e = new URL(r.url).searchParams.get('e') || ''; }catch(x){}

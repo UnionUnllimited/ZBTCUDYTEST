@@ -141,8 +141,14 @@ fetch_any() {
 	return 1
 }
 
+# Only this update may read a staged policy. Other processes continue to
+# use the last published policy until generation and Xray validation pass.
+POLICY_NEW=""
 policy_file() {
-	if [ -s "$ETC/policy.json" ]; then echo "$ETC/policy.json"; else echo "$SHARE/policy.json"; fi
+	if [ -n "$POLICY_NEW" ]; then echo "$POLICY_NEW"
+	elif [ -s "$ETC/policy.json" ]; then echo "$ETC/policy.json"
+	else echo "$SHARE/policy.json"
+	fi
 }
 pq() { jsonfilter -i "$(policy_file)" -e "$1" 2>/dev/null; }
 
@@ -152,6 +158,16 @@ sub_url() {
 	_u="$(cfg sub_url)"
 	case "$_u" in ""|__*) return 1 ;; esac
 	echo "$_u"
+}
+
+# The saved URL may change while a previous update still holds the lock.
+# Bind the receipt to the URL actually fetched, without storing a second URL.
+sub_id() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+sub_pending() {
+	local _url _id
+	_url="$(sub_url)" || return 1
+	_id="$(sed -n 's/^source=//p' "$ETC/sub.info" 2>/dev/null)"
+	[ "$_id" != "$(sub_id "$_url")" ]
 }
 
 hdr() { # file name -> value (case-insensitive header)
@@ -171,6 +187,7 @@ fetch_sub() {
 	_pol="$(hdr "$RUN/sub.hdr" titan-policy-url)"
 	{
 		echo "expire=${_exp:-}"
+		echo "source=$(sub_id "$_url")"
 		echo "policy_url=${_pol:-}"
 		echo "fetched=$(now)"
 	} > "$RUN/sub.info.new"
@@ -179,17 +196,19 @@ fetch_sub() {
 
 fetch_policy() {
 	local _pu
+	POLICY_NEW=""
+	rm -f "$RUN/policy.new"
 	_pu="$(cfg policy_url)"
 	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$RUN/sub.info.new" 2>/dev/null)"
 	[ -n "$_pu" ] || _pu="$(sed -n 's/^policy_url=//p' "$ETC/sub.info" 2>/dev/null)"
 	[ -n "$_pu" ] || return 0
 	if fetch "$_pu" "$RUN/policy.new" && jsonfilter -i "$RUN/policy.new" -e '@.version' >/dev/null 2>&1; then
-		if ! cmp -s "$RUN/policy.new" "$ETC/policy.json"; then
-			mv "$RUN/policy.new" "$ETC/policy.json"
-			log "policy updated from $_pu"
+		if ! cmp -s "$RUN/policy.new" "$(policy_file)"; then
+			POLICY_NEW="$RUN/policy.new"
+			return 0
 		fi
 	else
-		log "policy download failed ($_pu), keeping the old one"
+		log "policy download failed, keeping the old one"
 	fi
 	rm -f "$RUN/policy.new"
 }
@@ -228,15 +247,44 @@ build_proxy4() {
 		| sort -u > "$1"
 }
 
+# Keep the external p-N tags, but move the saved choice with its endpoint.
+# Only a validated candidate reaches this point. Lock just the swap so a
+# user can select a server while a slow subscription is downloading.
+publish_candidate() {
+	local _f _srv _next
+	_srv="$(cfg server)"
+	_next="$_srv"
+	if [ -n "$_srv" ] && [ "$_srv" != auto ]; then
+		_next="$(jsonfilter -i "$STG/gen.json" -e "@.server_map['$_srv']" 2>/dev/null)"
+		[ -n "$_next" ] || _next=auto
+	fi
+	if [ -n "$POLICY_NEW" ]; then
+		cp "$POLICY_NEW" "$ETC/policy.next" && mv "$ETC/policy.next" "$ETC/policy.json" || return 1
+		log "policy updated"
+	fi
+	for _f in config.json nodes.json youtube.hosts discord.hosts; do
+		if ! cmp -s "$STG/$_f.new" "$ACT/$_f"; then
+			mv "$STG/$_f.new" "$ACT/$_f" || return 1
+			REGEN_CHANGED=1
+		fi
+	done
+	if [ "$_next" != "$_srv" ]; then
+		uci set titan.main.server="$_next" && uci commit titan || return 1
+		rm -f "$RUN/server_fallback"
+		log "server selection remapped: $_srv -> $_next"
+	fi
+	return 0
+}
+
 # Build a candidate into $STG from a subscription body, test it with
-# xray, and only then move it into $ACT. Returns 0 if $ACT changed.
+# Xray, and only then publish it. REGEN_CHANGED controls the restart.
 REGEN_CHANGED=0
 regen() { # sub_file
-	local _f
+	local _res
 	REGEN_CHANGED=0
 	rm -rf "$STG"; mkdir -p "$STG"
 	if ! ucode "$SHARE/gen.uc" "$1" "$(policy_file)" "$LISTS" "$STG" \
-		"$(cfg keep_filter)" "$(cfg unpaid_marker)" >> "$RUN/titan.log" 2>&1; then
+		"$(cfg keep_filter)" "$(cfg unpaid_marker)" "$ACT/nodes.json" >> "$RUN/titan.log" 2>&1; then
 		cp "$STG/gen.json" "$RUN/gen.json" 2>/dev/null
 		log "config generation failed: $(jsonfilter -i "$STG/gen.json" -e '@.error' 2>/dev/null)"
 		return 1
@@ -247,12 +295,11 @@ regen() { # sub_file
 		return 1
 	fi
 	build_proxy4 "$STG/proxy4.txt"
-	for _f in config.json nodes.json youtube.hosts discord.hosts; do
-		if ! cmp -s "$STG/$_f.new" "$ACT/$_f"; then
-			mv "$STG/$_f.new" "$ACT/$_f"
-			REGEN_CHANGED=1
-		fi
-	done
+	lock_take selection 60 || return 1
+	publish_candidate
+	_res=$?
+	lock_free selection
+	[ "$_res" = 0 ] || return 1
 	if ! cmp -s "$STG/proxy4.txt" "$ACT/proxy4.txt"; then
 		mv "$STG/proxy4.txt" "$ACT/proxy4.txt"
 		[ "$REGEN_CHANGED" = 1 ] || load_proxy4
@@ -264,19 +311,26 @@ regen() { # sub_file
 
 cmd_update() {
 	local _e _force _sub_changed _what
+	local POLICY_NEW=""
 	_what="${1:-sub}"; _force="${2:-}"
 	lock_take update 900 || { echo "busy"; return 1; }
 	trap 'lock_free update' EXIT
 
-	fetch_sub || { lock_free update; trap - EXIT; return 1; }
+	if ! fetch_sub; then
+		# Preserve an existing generation error or payment state. A failed
+		# download needs a prompt retry even if the cached nodes still work.
+		[ -s "$ETC/last_error" ] || echo download > "$ETC/last_error"
+		lock_free update; trap - EXIT
+		return 1
+	fi
 	fetch_policy
-	if [ "$_what" = full ] || [ ! -s "$LISTS/ru-blocked.txt" ]; then
+	if [ "$_what" = full ] || [ -n "$POLICY_NEW" ] || [ ! -s "$LISTS/ru-blocked.txt" ]; then
 		update_lists
 	fi
 
 	_sub_changed=0
 	cmp -s "$RUN/sub.new" "$ETC/sub.raw" || _sub_changed=1
-	if [ "$_sub_changed" = 1 ] || [ "$_what" = full ] || [ -n "$_force" ] || [ ! -s "$ACT/config.json" ]; then
+	if [ "$_sub_changed" = 1 ] || [ -n "$POLICY_NEW" ] || [ "$_what" = full ] || [ -n "$_force" ] || [ ! -s "$ACT/config.json" ]; then
 		if regen "$RUN/sub.new"; then
 			cp "$RUN/sub.new" "$ETC/sub.raw"
 			mv "$RUN/sub.info.new" "$ETC/sub.info"
@@ -1117,15 +1171,13 @@ update_every() {
 	local _last
 	_last=$(cat "$RUN/sub_try_at" 2>/dev/null || echo 0)
 	[ $(( $(now) - _last )) -ge "$1" ] || return 0
-	[ -d "$RUN/lock.update" ] && return 0
+	# cmd_update owns the lock and can reclaim a stale one after a crash.
 	now > "$RUN/sub_try_at"
 	( setsid /usr/bin/titan update sub </dev/null >/dev/null 2>&1 & )
 }
 
 cmd_watch() {
-	local _alive _at _f _fl _last _m _s _srv _tick _total
-	[ "$(cfg enabled)" = 1 ] || return 0
-	[ -s "$ACT/config.json" ] || { cmd_update sub >/dev/null 2>&1; return 0; }
+	local _alive _at _expected _f _fl _last _m _s _srv _tick _total _online
 	lock_take watch 300 || return 0
 	trap 'lock_free watch' EXIT
 
@@ -1133,18 +1185,38 @@ cmd_watch() {
 	#    cache hides an outage, and without a line every direct test
 	#    fails, which would look like a dead bypass. Nothing of ours to
 	#    fix then; everything comes back by itself with the line.
+	_online=1
 	if ! wan_ok; then
+		_online=0
 		if [ ! -f "$RUN/wan_down" ]; then
 			log "watch: no internet on WAN, waiting"
 			touch "$RUN/wan_down"
 		fi
-		lock_free watch; trap - EXIT
-		return 0
-	fi
-	if [ -f "$RUN/wan_down" ]; then
+	elif [ -f "$RUN/wan_down" ]; then
 		rm -f "$RUN/wan_down"
 		settle_mark
 		log "watch: internet is back"
+	fi
+
+	# The WAN status belongs to the router, even with the tunnel turned off.
+	# Retry a queued new URL independently of the old tunnel's health.
+	if [ "$_online" = 1 ] && [ -s "$ACT/config.json" ] && { [ -s "$ETC/last_error" ] || is_unpaid || sub_pending; }; then
+		update_every 300
+	fi
+	if [ "$(cfg enabled)" != 1 ]; then
+		rm -f "$RUN/all_dead" "$RUN/nodes_unknown" "$RUN/server_fallback" "$RUN/failopen" "$RUN/dns_fail"
+		lock_free watch; trap - EXIT
+		return 0
+	fi
+	if [ ! -s "$ACT/config.json" ]; then
+		# Bootstrap even when the provider blocks the WAN test endpoints.
+		lock_free watch; trap - EXIT
+		cmd_update sub >/dev/null 2>&1
+		return 0
+	fi
+	if [ "$_online" = 0 ]; then
+		lock_free watch; trap - EXIT
+		return 0
 	fi
 
 	# 1. xray and DNS. Two failures in a row: fail open — plain internet
@@ -1178,16 +1250,24 @@ cmd_watch() {
 		return 0
 	fi
 
-	# 2. Subscription and nodes.
-	#    Not paid or broken: re-read every 5 minutes, so a payment
-	#    shows up within minutes instead of at the next 3-hour run.
-	if [ -s "$ETC/last_error" ] || is_unpaid; then
-		update_every 300
-	fi
+	# 2. A positive verdict is enough for recovery. A negative verdict
+	#    requires coverage of the entire configured set. Keep the last
+	#    routing decision when the observatory is missing or incomplete.
 	node_states > "$RUN/nodes.state"
 	_alive=$(grep -c ' true$' "$RUN/nodes.state")
 	_total=$(grep -c . "$RUN/nodes.state")
-	if [ "$_total" -gt 0 ] && [ "$_alive" = 0 ]; then
+	_expected=$(jsonfilter -i "$ACT/nodes.json" -e '@[*].tag' 2>/dev/null | wc -l)
+	if [ "$_alive" -gt 0 ]; then
+		rm -f "$RUN/nodes_unknown"
+		if [ -f "$RUN/all_dead" ]; then
+			rm -f "$RUN/all_dead"
+			log "watch: nodes answer again"
+		fi
+	elif [ "$_total" -eq 0 ] || [ "$_total" -ne "$_expected" ]; then
+		[ -f "$RUN/nodes_unknown" ] || log "watch: node metrics incomplete"
+		touch "$RUN/nodes_unknown"
+	else
+		rm -f "$RUN/nodes_unknown"
 		# Every node is down: maybe the hosts moved, ask for the
 		# subscription again; and services waiting in VPN may well
 		# work direct, so look for a bypass now rather than in 6 hours.
@@ -1202,9 +1282,6 @@ cmd_watch() {
 			_at=$(cat "$ETC/zap/$_s.searched" 2>/dev/null || echo 0)
 			[ $(( $(now) - _at )) -gt 1800 ] && spawn_search "$_s"
 		done
-	elif [ -f "$RUN/all_dead" ]; then
-		rm -f "$RUN/all_dead"
-		log "watch: nodes answer again"
 	fi
 	#    The node the client picked is dead: auto until it is back.
 	_srv="$(cfg server)"
@@ -1297,13 +1374,17 @@ cmd_nodes() {
 	while [ $_i -lt "$_cnt" ]; do
 		_tag=$(jsonfilter -i "$ACT/nodes.json" -e "@[$_i].tag")
 		_name=$(jsonfilter -i "$ACT/nodes.json" -e "@[$_i].name")
-		_alive=$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].alive" 2>/dev/null)
+		_alive=null
+		if [ -n "$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].outbound_tag" 2>/dev/null)" ]; then
+			_alive=$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].alive" 2>/dev/null)
+			[ "$_alive" = true ] || _alive=false
+		fi
 		_delay=$(echo "$_vars" | jsonfilter -e "@.observatory['$_tag'].delay" 2>/dev/null)
 		[ "$_first" = 1 ] || printf ','
 		_first=0
 		printf '{"tag":"%s","name":"%s","alive":%s,"delay":%s}' \
 			"$(json_str "$_tag")" "$(json_str "$_name")" \
-			"$([ "$_alive" = true ] && echo true || echo false)" "${_delay:-0}"
+			"$_alive" "${_delay:-0}"
 		_i=$((_i + 1))
 	done
 	echo ']'
@@ -1344,14 +1425,17 @@ nodes)
 	cmd_nodes ;;
 server)
 	[ -n "${2:-}" ] || { echo "usage: titan server <tag|auto>"; exit 1; }
+	lock_take selection 60 || { echo "busy"; exit 1; }
+	trap 'lock_free selection' EXIT
 	if [ "$2" != auto ] && ! valid_node "$2"; then echo "unknown node"; exit 1; fi
-	uci set titan.main.server="$2"; uci commit titan
+	uci set titan.main.server="$2" && uci commit titan || exit 1
 	rm -f "$RUN/server_fallback"
+	lock_free selection; trap - EXIT
 	apply_overrides
 	log "server set to $2" ;;
 sub)
 	[ -n "${2:-}" ] || { echo "usage: titan sub <url>"; exit 1; }
-	uci set titan.main.sub_url="$2"; uci commit titan
+	uci set titan.main.sub_url="$2" && uci commit titan || exit 2
 	cmd_update sub force ;;
 on)
 	uci set titan.main.enabled=1; uci commit titan

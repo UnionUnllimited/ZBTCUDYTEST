@@ -409,6 +409,11 @@ if [ "$FRESH" = 0 ] && [ -z "$(uci -q get atl_panel.main.setup_done 2>/dev/null 
   ok "Мастер первой настройки не нужен: роутер уже работал"
 fi
 
+# 62 runs after the permanent marker is written. Hand it the original
+# first-boot decision once, without persisting it across an upgrade.
+rm -f /tmp/titan_wifi_fresh
+[ "$FRESH" = 1 ] && touch /tmp/titan_wifi_fresh
+
 # ── Маркер установки ─────────────────────────────────────────
 # Следующий запуск по нему поймёт, что роутер уже настроен.
 date > "$MARKER"

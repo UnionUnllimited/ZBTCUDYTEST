@@ -211,7 +211,8 @@ LAST_VER="$(awk '{print $1}' "$STATE_FILE" 2>/dev/null)"
 LAST_TRIES="$(awk '{print $2}' "$STATE_FILE" 2>/dev/null)"
 case "$LAST_TRIES" in ""|*[!0-9]*) LAST_TRIES=0;; esac
 if [ "$LAST_VER" = "$NEW_VER" ] && [ "$LAST_TRIES" -ge 3 ]; then
-    die "версия $NEW_VER ставилась $LAST_TRIES раза, а роутер всё ещё на $CUR_VER — в образе другая версия, остановлено" \n        "" "Обновление не устанавливается. Обратитесь в поддержку."
+    die "версия $NEW_VER ставилась $LAST_TRIES раза, а роутер всё ещё на $CUR_VER — в образе другая версия, остановлено" \
+        "attempt_limit" "Обновление не устанавливается. Обратитесь в поддержку."
 fi
 
 # Досюда режим check доходит, только если версия новее и образ для этой

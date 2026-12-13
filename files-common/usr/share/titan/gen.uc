@@ -9,7 +9,7 @@
 // It never starts anything: the caller validates with `xray run -test`
 // and swaps the file in only when the test passes.
 //
-// Usage: ucode gen.uc [sub] [policy] [listsdir] [outdir] [keep_filter] [unpaid_marker]
+// Usage: ucode gen.uc [sub] [policy] [listsdir] [outdir] [keep_filter] [unpaid_marker] [previous_nodes]
 
 import { readfile, writefile, lsdir, stat } from 'fs';
 
@@ -514,6 +514,25 @@ if (length(nodes) == 0) {
 	fail(unpaid ? 'subscription is not paid' : 'no usable nodes in the subscription');
 }
 
+// Tags are positional, so remap a manual choice when the subscription
+// changes order. A missing or ambiguous identity must fall back to auto.
+function node_identity(n) {
+	return sprintf('%J', [ n.protocol, n.address, n.port, n.name == n.tag ? '' : n.name ]);
+}
+
+function server_map(previous, current) {
+	let by_id = {}, result = {};
+	for (let n in current) {
+		let key = node_identity(n);
+		by_id[key] = by_id[key] ? 'auto' : n.tag;
+	}
+	if (type(previous) == 'array') {
+		for (let n in previous)
+			result[n.tag] = by_id[node_identity(n)] || 'auto';
+	}
+	return result;
+}
+
 let outbounds = [], node_info = [];
 for (let i = 0; i < length(nodes); i++) {
 	let n = nodes[i];
@@ -657,6 +676,7 @@ writefile(OUT + '/youtube.hosts.new', hostlist(svc_sets.youtube));
 writefile(OUT + '/discord.hosts.new', hostlist(svc_sets.discord));
 writefile(OUT + '/gen.json', sprintf('%J\n', {
 	ok: true, nodes: length(nodes), parsed: length(raw_nodes), skipped, stubs, unpaid,
+	server_map: server_map(ARGV[6] ? load_json(ARGV[6]) : null, node_info),
 	fake_domains: length(keys(fake)), lists: counts
 }));
 print(sprintf('nodes=%d fake_domains=%d\n', length(nodes), length(keys(fake))));

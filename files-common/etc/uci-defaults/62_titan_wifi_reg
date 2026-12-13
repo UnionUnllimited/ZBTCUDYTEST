@@ -13,14 +13,13 @@
 
 WIFI_CHANGED=0
 
-# Channels are moved on a clean flash only. On an update the client's
-# devices already live on the current channel, and some of them (laptops
-# and TVs made for Europe) do not see 149 at all: the 5 GHz network would
-# simply vanish for them. Same signs of a router that has run before as
-# in 60_atlanta_panel.
-NEW_ROUTER=1
-[ -f /etc/titan_installed ] && NEW_ROUTER=0
-ls /etc/dropbear/dropbear_*_host_key >/dev/null 2>&1 && NEW_ROUTER=0
+# Only a positive first-boot decision from 60 may change the channels.
+# Missing handoff, repeat invocation and OTA all preserve existing channels.
+NEW_ROUTER=0
+if [ -f /tmp/titan_wifi_fresh ]; then
+	NEW_ROUTER=1
+	rm -f /tmp/titan_wifi_fresh
+fi
 
 for _dev in $(uci -q show wireless 2>/dev/null | grep "=wifi-device" | cut -d. -f2 | cut -d= -f1); do
 	# Код страны выставляем всегда, если его нет. Если клиент задал
@@ -56,7 +55,7 @@ done
 
 if [ "$WIFI_CHANGED" = 1 ]; then
 	uci -q commit wireless
-	logger -t titan_wifi_reg "код страны RU, каналы переведены с заводских"
+	logger -t titan_wifi_reg "обновлены настройки радио, новая установка=$NEW_ROUTER"
 fi
 
 exit 0
