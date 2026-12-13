@@ -94,6 +94,21 @@ async function main(){
     check('label manual URL payload',codes[1]);
     check('valid label can be printed',await page.locator('#printBtn').isVisible());
     await page.goto(base+'/cgi-bin/panel?login=1');
+    for(const width of [320,360,375,390,420,421,768]){
+      await page.setViewportSize({width,height:820});
+      await page.evaluate(()=>document.fonts.ready);
+      const fits=await page.locator('.mac-row').evaluate(row=>{
+        const box=row.getBoundingClientRect();
+        const parts=[...row.children].map(c=>c.getBoundingClientRect());
+        const overlaps=(a,b)=>a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top;
+        return document.documentElement.scrollWidth<=innerWidth &&
+          parts.every((r,i)=>r.width>0 && r.left>=box.left && r.right<=box.right &&
+            !parts.slice(i+1).some(other=>overlaps(r,other))) &&
+          row.querySelector('#mac').scrollWidth<=row.querySelector('#mac').clientWidth+1;
+      });
+      check('login MAC and copy feedback fit '+width,fits);
+    }
+    await page.setViewportSize({width:375,height:812});
     check('login uses label password',(await page.locator('.hint').first().textContent()).includes('пароль панели'));
     check('login warns about settings loss',(await page.locator('.hint').last().textContent()).includes('Reset от 3 секунд сбросит настройки'));
     await page.locator('a[href="/instruction/#problems"]').click();

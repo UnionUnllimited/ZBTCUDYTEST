@@ -1395,9 +1395,15 @@ input{background:var(--s2) !important;border:1px solid transparent !important;co
 .logo{text-align:center;font-size:22px !important;font-weight:700 !important;text-transform:none !important;letter-spacing:-.3px !important}
 .logo-model{background:none !important;padding:0 !important;margin-top:2px !important;font-size:13px !important}
 .logo-model-dot{display:none !important}
-.mac-row{display:flex !important;justify-content:space-between !important;align-items:center !important;gap:10px !important;padding:12px 14px !important;border-radius:12px !important;box-sizing:border-box !important;width:100% !important}
+.mac-row{display:flex;justify-content:space-between !important;align-items:center !important;gap:10px;padding:12px 14px !important;border-radius:12px !important;box-sizing:border-box !important;width:100% !important}
 .mac-l{font-size:13px !important;letter-spacing:0 !important;text-transform:none !important;font-weight:500 !important;flex:0 0 auto}
 .mac-v{flex:1 !important;font-size:15px !important;text-align:left}
+@media(max-width:420px){
+  .mac-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;row-gap:2px}
+  .mac-v{grid-column:2/4;white-space:nowrap}
+  .mac-row .cb{grid-column:2;justify-self:start}
+  .mac-row .toast{grid-column:3}
+}
 .cb{background:none !important;border:0 !important;padding:0 !important;color:#007AFF !important;font-size:14px !important;font-weight:500 !important;flex:0 0 auto}
 .pw-btn{background:none !important;border:0 !important;color:#007AFF !important;font-weight:500 !important;padding:0 14px !important}
 .hint{background:none !important;border:0 !important;padding:4px 0 0 !important;color:var(--dim) !important}
